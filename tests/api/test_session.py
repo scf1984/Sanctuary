@@ -209,6 +209,7 @@ class TestFieldReferences:
             nutrient_per_biomass=0.1,
             initial_soil_nutrients=1.0e9,
             senescence_rate=0.05,
+            soil_diffusivity=0.0,
             saturation_accumulation=50.0,
             max_rooting_depth=0.5,
             forage_diffusion=DiffusionConfig(range=4.0, climb_penalty=0.5),

@@ -657,6 +657,49 @@ by" hunger and no animal stands still merely because the drive that won has no m
   plant (a fruiting tree an animal returns to), and as a new issue rather than a retrofit.
   Nutrients are conserved exactly, across soil, standing biomass, and a ledger of what grazing has
   carried out of the field and decomposition has yet to return.
+
+  **Soil nutrients spread between neighbouring cells** (#327, the owner's option A). Closure alone
+  was not enough: every demo world peaked and then declined for as long as it ran. The nutrients
+  never left the loop. They piled up where nothing could grow them back out. Respiration returns
+  what a body burns to the cell it stands on (`Ecology.spend`). Animals spend their time about
+  evenly over ground of every potential, but growth takes nutrients up in proportion to potential.
+  So poor dry ground and drowned lake beds (#144) only ever filled. By tick 12,000 they held most
+  of the soil, and production fell to 13–31% of what light, warmth and water offered by tick 30,000.
+
+  ```
+  soil ← soil + exchange × Σ_neighbours (soil_neighbour − soil)     exchange = soil_diffusivity / cell_size²
+  ```
+
+  An explicit four-neighbour exchange inside `Plants.grow`, before senescence. It is symmetric, so
+  it conserves exactly, and it reflects at the world's edge. An exchange of 0.25 or more could
+  drive a cell negative, so it is refused when the world is built. `soil_diffusivity` is in world
+  units² per tick and has **no default** (§2.6). The rate that stops a sink filling depends on
+  how much a world's animals return where nothing grows, so each world measures its own, as it
+  does `drag`. At 0 the world
+  is bit-identical to the one before.
+
+  **Measured** ([`docs/spikes/soil-diffusion.md`](docs/spikes/soil-diffusion.md)), over 0, 0.005,
+  0.01, 0.02, 0.05 and 0.1, seeds 1, 4 and 7, fenced and unfenced, 30,000 ticks. Production as a
+  share of potential, over the last 10,000 ticks:
+
+  - Without spreading it falls in every run.
+  - At 0.005–0.02 it settles lower and still drifts down in most runs.
+  - At 0.05 it holds at 0.92–1.00, but still drifts in two of six.
+  - At 0.1 it holds at 0.99–1.00 in every run.
+
+  The demo world takes **0.1**. With production at potential, the population no longer declines.
+  It still cycles: over ticks 20,000–30,000 it averages 2,400–5,700 at 0.1, against 900–1,900 and
+  falling without spreading. One fenced seed came down from a boom of 9,300. The step costs 0.05 ms
+  a tick on the 80×80 demo grid and 1.1 ms on 256×256.
+
+  **What it forecloses.** A fertility patch narrower than the spread does not last: a carcass site
+  or a wallow fades into its neighbourhood within a few cells over a season. **Soil crosses a
+  fence**, since a fence refuses bodies, not the ground under it. A pen shares the fertility of the
+  ground around it, which softens a pen's starvation as a cost. Runoff along the drainage graph
+  (option B) and lakes that produce (#144) were the alternatives. Each would leave one of the two
+  sinks filling. Whether #144 lets a world run on a lower rate is open there.
+
+  **MAJOR** under §2.8: it moves where plants grow, and so where animals go and how many live.
 - **Predation: killing and eating are two acts, and conflating them makes both impossible** —
   settled in #179, which owned it, and it is what finally gave #185's carrion field a mass source.
   Before it, every animal in every world was a grazer: `diet_animal_derived` was inherited and

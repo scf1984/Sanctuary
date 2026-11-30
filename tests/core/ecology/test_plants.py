@@ -26,6 +26,9 @@ CONFIG = PlantsConfig(
     nutrient_per_biomass=0.1,
     initial_soil_nutrients=100.0,
     senescence_rate=0.05,
+    # Off unless a test is about it, so a cell keeps what it holds and every other test reads one
+    # cell's arithmetic alone.
+    soil_diffusivity=0.0,
     saturation_accumulation=50.0,
     max_rooting_depth=0.5,
     forage_diffusion=DiffusionConfig(range=4.0, climb_penalty=0.5),
@@ -40,6 +43,7 @@ _CONFIG_FIELDS = (
     "nutrient_per_biomass",
     "initial_soil_nutrients",
     "senescence_rate",
+    "soil_diffusivity",
     "saturation_accumulation",
     "max_rooting_depth",
     "forage_diffusion",
@@ -95,6 +99,7 @@ class TestConfigValidation:
             ({"initial_soil_nutrients": -1.0}, "initial_soil_nutrients"),
             ({"senescence_rate": 0.0}, "senescence_rate"),
             ({"senescence_rate": 1.5}, "senescence_rate"),
+            ({"soil_diffusivity": -0.1}, "soil_diffusivity"),
             ({"saturation_accumulation": 0.0}, "saturation_accumulation"),
             ({"max_rooting_depth": -1.0}, "max_rooting_depth"),
         ],
@@ -265,6 +270,81 @@ class TestNutrientConservation:
         # vanishing; #21's decomposition is what will eventually return them to the soil.
         assert plants.exported_nutrients > 0.0
         assert plants.total_nutrients() == pytest.approx(opening, rel=1e-9)
+
+
+class TestSoilDiffusion:
+    """#327: soil nutrients spread to neighbouring cells, so ground that cannot use what it is
+    given passes it on. Without it, nutrients returned to a drowned or barren cell stay there for
+    ever, and a world's production falls as those cells fill."""
+
+    @staticmethod
+    def bare(heights=None, diffusivity=0.1, cell_size=1.0):
+        """A field that grows nothing, so the soil moves only by spreading."""
+        config = replace(CONFIG, solar_constant=0.0, initial_soil_nutrients=0.0,
+                         soil_diffusivity=diffusivity)
+        return make_plants(heights=heights, config=config, cell_size=cell_size)
+
+    def test_each_edge_moves_the_exchange_fraction_of_its_difference(self):
+        plants = self.bare(diffusivity=0.1)
+        plants.soil_nutrients[5, 5] = 100.0
+        plants.grow()
+        # Four neighbours each take a tenth of the 100 difference; diagonals share no edge.
+        assert plants.soil_nutrients[5, 5] == pytest.approx(60.0)
+        for row, col in ((4, 5), (6, 5), (5, 4), (5, 6)):
+            assert plants.soil_nutrients[row, col] == pytest.approx(10.0)
+        assert plants.soil_nutrients[4, 4] == 0.0
+
+    def test_nothing_leaves_through_the_world_edge(self):
+        plants = self.bare(diffusivity=0.1)
+        plants.soil_nutrients[0, 0] = 100.0
+        plants.grow()
+        # A corner has two neighbours, and the world's edge is not one.
+        assert plants.soil_nutrients[0, 0] == pytest.approx(80.0)
+        assert plants.soil_nutrients.sum() == pytest.approx(100.0, rel=1e-12)
+
+    def test_the_rate_is_per_unit_area_so_a_coarser_grid_spreads_less_per_cell(self):
+        # Diffusivity is world units squared per tick; a cell twice as wide exchanges a quarter of
+        # the fraction, which is what keeps one world's rate meaning one thing at any resolution.
+        plants = self.bare(diffusivity=0.4, cell_size=2.0)
+        plants.soil_nutrients[5, 5] = 100.0
+        plants.grow()
+        assert plants.soil_nutrients[5, 4] == pytest.approx(10.0)
+
+    def test_an_exchange_the_scheme_cannot_hold_is_rejected(self):
+        # A quarter per edge is a cell handing everything it holds to its four neighbours in one
+        # tick; past it a cell overshoots below zero.
+        with pytest.raises(ValueError, match="soil_diffusivity"):
+            self.bare(diffusivity=0.25)
+        with pytest.raises(ValueError, match="soil_diffusivity"):
+            self.bare(diffusivity=1.0, cell_size=2.0)
+
+    def test_it_only_moves_nutrients_and_never_overdraws_a_cell(self):
+        plants = make_plants(config=replace(CONFIG, soil_diffusivity=0.24))
+        rng = np.random.default_rng(0)
+        plants.soil_nutrients[...] = rng.exponential(100.0, plants.soil_nutrients.shape)
+        plants.soil_nutrients[rng.random(plants.soil_nutrients.shape) < 0.3] = 0.0
+        opening = plants.total_nutrients()
+        for _ in range(200):
+            plants.grow()
+            assert plants.soil_nutrients.min() >= 0.0
+        assert plants.total_nutrients() == pytest.approx(opening, rel=1e-12)
+
+    @pytest.mark.parametrize("diffusivity, drains", [(0.0, False), (0.1, True)])
+    def test_nutrients_on_a_drowned_cell_reach_ground_that_can_grow_them(self, diffusivity, drains):
+        heights = np.zeros((11, 11), dtype=np.float32)
+        heights[5, 5] = -10.0
+        config = replace(CONFIG, initial_soil_nutrients=0.0, soil_diffusivity=diffusivity)
+        plants = make_plants(heights=heights, config=config)
+        assert plants.potential_growth[5, 5] == 0.0
+        plants.soil_nutrients[5, 5] = 1000.0
+        settle(plants, ticks=100)
+        if drains:
+            assert plants.soil_nutrients[5, 5] < 100.0
+            assert plants.biomass.sum() > 0.0
+        else:
+            # #327's sink in miniature: a lake bed keeps every unit it is given.
+            assert plants.soil_nutrients[5, 5] == 1000.0
+            assert plants.biomass.sum() == 0.0
 
 
 class TestReturningNutrients:

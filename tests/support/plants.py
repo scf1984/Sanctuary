@@ -27,6 +27,7 @@ CONFIG = PlantsConfig(
     nutrient_per_biomass=1.0,
     initial_soil_nutrients=400.0,
     senescence_rate=0.02,
+    soil_diffusivity=0.0,
     saturation_accumulation=20.0,
     max_rooting_depth=0.5,
     forage_diffusion=DiffusionConfig(range=4.0, climb_penalty=0.5),
