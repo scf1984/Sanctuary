@@ -450,6 +450,11 @@ def demo_world_config(n_entities: int, seed: int) -> WorldConfig:
             nutrient_per_biomass=1.0,
             initial_soil_nutrients=400.0,
             senescence_rate=0.02,
+            # The smallest rate measured that keeps soil paying for everything light, warmth and
+            # water offer, so nutrients cannot pile up where nothing grows (#327). At 0.05 that
+            # share still drifted below potential in two of six 30,000-tick replicates; at 0.1 it
+            # held at 0.99-1.00 in every one (docs/spikes/soil-diffusion.md).
+            soil_diffusivity=0.1,
             saturation_accumulation=20.0,
             max_rooting_depth=0.5,
             forage_diffusion=DiffusionConfig(range=4.0, climb_penalty=0.5),

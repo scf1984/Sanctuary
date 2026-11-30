@@ -97,6 +97,13 @@ class PlantsConfig:
     senescence_rate: fraction of standing biomass that dies per tick, returning its nutrients to
         the cell's soil. Must be positive: without it nothing returns to the soil, growth runs
         until the soil is stripped bare, and the loop is open rather than closed.
+    soil_diffusivity: world units squared per tick. How fast soil nutrients spread between
+        neighbouring cells (#327). Each shared edge moves `soil_diffusivity / cell_size²` of the
+        difference between its two cells per tick, from the richer to the poorer. Animals return
+        nutrients wherever they stand, but a cell takes them up only as fast as it can grow, so
+        without spreading a drowned or barren cell keeps every unit it is given and a world's
+        production falls as those cells fill. No default: it is an absolute rate, read against
+        the grid a world chose (§2.6).
     saturation_accumulation: flow accumulation (in cells draining through) at which soil moisture
         is saturated. Cells with less drainage above them are proportionally drier.
     max_rooting_depth: world units of standing water a cell can hold before its plants drown, the
@@ -118,6 +125,7 @@ class PlantsConfig:
     nutrient_per_biomass: float
     initial_soil_nutrients: float
     senescence_rate: float
+    soil_diffusivity: float
     saturation_accumulation: float
     max_rooting_depth: float
     forage_diffusion: DiffusionConfig
@@ -140,6 +148,8 @@ class PlantsConfig:
                 f"senescence_rate must be in (0, 1], got {self.senescence_rate}; see the config "
                 "docstring — a zero rate leaves the nutrient loop open"
             )
+        if self.soil_diffusivity < 0:
+            raise ValueError(f"soil_diffusivity must be non-negative, got {self.soil_diffusivity}")
         if self.saturation_accumulation <= 0:
             raise ValueError(
                 f"saturation_accumulation must be positive, got {self.saturation_accumulation}"
@@ -240,13 +250,26 @@ class Plants:
             terrain.heights.shape, config.initial_soil_nutrients, dtype=np.float64
         )
         self.exported_nutrients = 0.0
+        # The fraction of a difference one shared edge moves per tick. A quarter is a cell handing
+        # all it holds to its four neighbours at once, and past it a cell is overdrawn below zero,
+        # so the explicit step is only honest strictly under it. Refused here rather than in the
+        # config, because the fraction depends on the grid the config is laid over.
+        self._soil_exchange = config.soil_diffusivity / terrain.cell_size**2
+        if self._soil_exchange >= 0.25:
+            raise ValueError(
+                f"soil_diffusivity {config.soil_diffusivity} exchanges "
+                f"{self._soil_exchange} of a difference per edge per tick on cells "
+                f"{terrain.cell_size} wide; it must be under 0.25"
+            )
         # Built at construction rather than left empty, so the attribute is never a field that
         # disagrees with the biomass beside it — a stale forage field sends grazers to ground
         # that was stripped bare while they walked.
         self.forage = self.forage_field()
 
     def grow(self) -> None:
-        """Advance the field one tick: senescence, then nutrient-limited growth.
+        """Advance the field one tick: soil spreading, senescence, then nutrient-limited growth.
+
+        Spreading runs first so this tick's growth draws on the soil it leaves (#327).
 
         Senescence runs first so the nutrients it frees are available to the same tick's growth.
         Ordering it the other way would make a cell's productivity depend on a pool that is one
@@ -264,6 +287,7 @@ class Plants:
         self.potential_growth[...] = (
             self._light * _temperature_response(self.climate, self.config) * self.moisture
         )
+        self._spread_soil()
         senesced = self.biomass * self.config.senescence_rate
         self.biomass -= senesced
         self.soil_nutrients += senesced * self.config.nutrient_per_biomass
@@ -272,6 +296,25 @@ class Plants:
         growth = np.minimum(self.potential_growth, affordable)
         self.biomass += growth
         self.soil_nutrients -= growth * self.config.nutrient_per_biomass
+
+    def _spread_soil(self) -> None:
+        """Move soil nutrients across every shared cell edge, from the richer cell to the poorer.
+
+        Every edge's exchange is computed from the soil as the tick found it, then added on one
+        side and taken from the other, so the total only moves by rounding. A cell on the world's
+        edge has no neighbour beyond it, so nothing leaves the world. It ignores fences, which
+        refuse bodies and not the ground under them.
+        """
+        soil = self.soil_nutrients
+        flux = np.zeros_like(soil)
+        # Between each row and the one below it, then between each column and the one beside it.
+        down = self._soil_exchange * (soil[1:] - soil[:-1])
+        flux[:-1] += down
+        flux[1:] -= down
+        across = self._soil_exchange * (soil[:, 1:] - soil[:, :-1])
+        flux[:, :-1] += across
+        flux[:, 1:] -= across
+        soil += flux
 
     def biomass_at(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
         """(n,) float64, energy units: standing biomass in the cell containing each world position.
