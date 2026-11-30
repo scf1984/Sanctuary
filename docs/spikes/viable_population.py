@@ -43,10 +43,11 @@ from persistence import snapshot
 
 # The founding size the demo world is built at, and the size its source worlds are grown from.
 ESTABLISH_FOUNDERS = 200
-# Ticks to grow a source world before it is snapshotted. Measured on seed 1: the founder die-off
-# bottoms out near tick 300 and the population passes 1,500 by tick 1,400, so 1,500 is well into
-# sustained growth while still far below the ~3,000 the world was still climbing past at tick 3,000.
-ESTABLISH_TICKS = 1_500
+# Ticks to grow a source world before it is snapshotted. It was 1,500 until #330: then the founder
+# die-off bottomed out near tick 300 and the population passed 1,500 by tick 1,400. On master after
+# #329 the same tick held 365, 424 and 30 born animals over seeds 1-3, which is not an established
+# population. #327's replicates reach about 3,000 by tick 5,000, so the sources now grow that long.
+ESTABLISH_TICKS = 5_000
 SOURCE_SEEDS = (1, 2, 3)
 
 # A run is RECOVERED once the born population reaches this size. 200 is the demo world's own

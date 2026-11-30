@@ -357,7 +357,7 @@ class TestInterventions:
         guard = session.describe().cull_survivors
         born = next(report.living for report in session.species() if report.id == 0)
 
-        assert guard == session._world.config.cull.survivors == 6
+        assert guard == session._world.config.cull.survivors == 16
         assert session.quote(CullRequest(species_id=0, count=born - guard)).refusal is None
         assert session.quote(CullRequest(species_id=0, count=born - guard + 1)).refusal is not None
 
