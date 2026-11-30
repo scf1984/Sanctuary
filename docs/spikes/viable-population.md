@@ -4,10 +4,69 @@ Measured for #29, under the decision recorded there on 2026-11-06: **a viable br
 calibrated offline by simulation**, and the measured number ships with the rule version. #28's cull
 guard reads the same number.
 
-> **Superseded in part, twice, on 2026-11-06.** The newest section, directly below, re-measures after
-> #251 let a lone animal smell a mate. It is the one #29 and #28 should read. The senescence-era
-> re-measurement and the original follow it unchanged, because each comparison is the evidence for
-> what one change did.
+> **Superseded in part, three times.** The newest section, directly below, re-measures for #330 on
+> 2026-11-30. It is the one #29 and #28 should read. The earlier sections follow it unchanged, because
+> each comparison is the evidence for what one change did.
+
+## Re-measured 2026-11-30, for #330: the guard is 16
+
+`master` at `cdd580a`, after #329's soil spreading and everything since 2026-11-06 (#304's species
+step, #16's founders at one point in cue space, #314, #317). Same bench and definitions, with one
+change, described next. 40 replicates per n, 15 worker processes.
+
+**The source worlds now grow for 5,000 ticks, not 1,500.** At tick 1,500, seeds 1–3 held 365, 424
+and 30 born animals, against 3,865, 1,448 and 2,530 when this was last measured. Worlds now grow
+more slowly from founding, and seed 3 was itself almost a bottleneck. At tick 5,000 they hold 6,218,
+5,903 and 1,242, generation time 98–119 ticks.
+
+### Bottleneck, 10 generations (1,170 ticks)
+
+| n | runs | recovered | extinct | stalled | P(recover) | 95% CI | after #251 (20 runs) |
+|---:|---:|---:|---:|---:|---:|---|---:|
+| 2 | 40 | 14 | 0 | 26 | 0.35 | [0.22, 0.50] | 0.35 |
+| 3 | 40 | 21 | 0 | 19 | 0.53 | [0.37, 0.67] | 0.90 |
+| 4 | 40 | 29 | 0 | 11 | 0.72 | [0.57, 0.84] | 0.90 |
+| 6 | 40 | 32 | 0 | 8 | 0.80 | [0.65, 0.90] | 1.00 |
+| 8 | 40 | 38 | 0 | 2 | 0.95 | [0.83, 0.99] | 1.00 |
+| 12 | 40 | 39 | 0 | 1 | 0.97 | [0.87, 1.00] | 1.00 |
+| 16–48 | 40 each | 40 | 0 | 0 | 1.00 | [0.91, 1.00] | 1.00 |
+
+Most failures at small n come from seed 3, the smallest source: at n = 6 seeds 1 and 2 recovered
+12/14 and 12/13, seed 3 8/13.
+
+### Bottleneck, 50 generations
+
+| n | runs | recovered | extinct | stalled | P(recover) | 95% CI |
+|---:|---:|---:|---:|---:|---:|---|
+| 2 | 20 | 10 | 5 | 5 | 0.50 | [0.30, 0.70] |
+| 3 | 20 | 13 | 2 | 5 | 0.65 | [0.43, 0.82] |
+
+### Soil spreading did not move it
+
+The same sweep with `soil_diffusivity = 0` (the world before #329), sources grown the same way:
+
+| n | 2 | 3 | 4 | 6 | 8 | 12 | 16 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| recovered of 40 | 12 | 13 | 17 | 33 | 33 | 39 | 40 |
+
+The threshold is 16 either way. The guard went stale between 2026-11-06 and #329, through MAJORs
+that did not re-measure it. #328 (couples within a species are 30–60% fertile, not fully fertile)
+is a plausible part of why a small group now regrows more slowly. That is not tested here.
+
+### What this means for #29 and #28, now
+
+**Cull guard (#28): 16.** It is the smallest n at which every run recovered within ten generations.
+Twelve recover 39/40, and six, the old guard, 32/40.
+
+**Collapse detection (#29): still two.** A pair recovers 10/20 within 50 generations, so it is not
+doomed.
+
+| step | runs | wall time |
+|---|---:|---:|
+| establish 3 source worlds (5,000 ticks) | 3 | 340 s |
+| bottleneck, 10 generations | 400 | 290 s |
+| bottleneck, 50 generations (n = 2, 3) | 40 | 139 s |
+| control, soil spreading off (establish and sweep) | 283 | 630 s |
 
 ## Re-measured 2026-11-06, after #251: a lone mate can be smelled
 

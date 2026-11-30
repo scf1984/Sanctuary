@@ -288,12 +288,20 @@ by" hunger and no animal stands still merely because the drive that won has no m
 
   **The fastest rate offered is measured, not chosen** (§8.5): `Pacing.fastest_ticks_per_second`.
   Past what a world computes, a fast-forward only builds a debt of ticks that it pays after the
-  player has gone. The demo world offers **4 ticks a second**: over seeds 0–2, a settled world
-  (ticks 3,000–6,000, 2,800–4,000 animals) ran 4.6–13.3 ticks a second per 250-tick window, median
-  9.3, and the ceiling sits under the slowest window rather than at the median, since a rate the
-  median sustains still falls behind in the slow stretches. Early on, with a few hundred animals,
-  the same world runs 40–55, so the ceiling is a settled world's, not a young one's. It is a fact
-  about one machine and one population, so it is re-measured when either moves (#258).
+  player has gone. The demo world offers **4 ticks a second**. The ceiling sits under the slowest
+  window rather than at the median, since a rate the median sustains still falls behind in the slow
+  stretches. Early on, with a few hundred animals, the same world runs 40–55, so the ceiling is a
+  settled world's, not a young one's. It is a fact about one machine and one population, so it is
+  re-measured when either moves (#258).
+
+  - **Set in #307.** Over seeds 0–2, a settled world (ticks 3,000–6,000, 2,800–4,000 animals) ran
+    4.6–13.3 ticks a second per 250-tick window, median 9.3.
+  - **Re-measured for #330**, after #327's soil spreading made settled worlds larger, over ticks
+    3,000–15,000 ([`docs/spikes/pace-ceiling.md`](docs/spikes/pace-ceiling.md)). Worlds of
+    2,700–7,800 animals ran 5.1–26.7 ticks a second, median 11.8. The slowest window still clears 4.
+    That was with six worlds timed at once on one machine, which slows every one of them.
+  - **5 was not taken.** The client offers the own rate doubling up to the ceiling and then the
+    ceiling itself, so 5 would only add a 5× beside 4×.
 
   Open on #307: whether fast-forward is free once income accrues per tick (decision 4), and whether
   a pause should hold while one of several watchers leaves (stage 3, §3.1).
@@ -1819,10 +1827,12 @@ by" hunger and no animal stands still merely because the drive that won has no m
 
   - **The guard promises regrowth, not mere survival.** A cull must leave enough born animals that
     the species regrows to its founding size within ten generations. On the demo world that is
-    **6**: 20 of 20 runs recovered (`docs/spikes/viable-population.md`, after #251). Two would only
-    promise the species is not doomed, and a pair recovers in ten generations 7 times in 20, so a
-    cull the game allowed would often look like the extinction §2.7 forbids. The number is
-    re-measured when a MAJOR lands.
+    **16**: 40 of 40 runs recovered, against 39 of 40 at 12 and 32 of 40 at 6
+    (`docs/spikes/viable-population.md`, re-measured for #330). Two would only promise the species
+    is not doomed, and a pair recovers in ten generations 14 times in 40, so a cull the game allowed
+    would often look like the extinction §2.7 forbids. The number is re-measured when a MAJOR
+    lands. It was 6 after #251, and had gone stale before #327's soil spreading: with spreading off
+    the re-measurement reads the same.
   - **The guard is a world rule** (`CullConfig.survivors`, fingerprinted), and the request carries
     no floor. A client choosing its own could send 1, and a standing policy (#33) firing during an
     absence must be held to the number a click is. `WorldInfo.cull_survivors` tells a client the

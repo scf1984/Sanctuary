@@ -529,13 +529,12 @@ def demo_world_config(n_entities: int, seed: int) -> WorldConfig:
             # of "is a kill worth defending", tuned as one against `intake_rate` (§2.1).
             decay_rate=0.05,
         ),
-        # Six born animals: the fewest a cull may leave and still have the species regrow to the
-        # founding 200 within ten generations, in 20 of 20 runs (#28, decision 1; measured after
-        # #251 in docs/spikes/viable-population.md). Two would only promise the species is not
-        # doomed, and a pair recovers within ten generations 7 times in 20, so a cull the game
-        # allowed would often look like the extinction it promised to prevent. Re-measured when a
-        # MAJOR lands.
-        cull=CullConfig(survivors=6),
+        # Sixteen born animals: the fewest a cull may leave and still have the species regrow to
+        # the founding 200 within ten generations, in 40 of 40 runs (#28, decision 1; re-measured
+        # for #330 in docs/spikes/viable-population.md). Twelve recover 39 times in 40 and six 32
+        # times in 40. A pair recovers 14 times in 40, so a guard of two would often allow a cull
+        # that looks like the extinction it promised to prevent. Re-measured when a MAJOR lands.
+        cull=CullConfig(survivors=16),
         feeding=FeedingConfig(
             # Chosen so a *naive* founder population is viable, which is a stricter and temporary
             # requirement than it looks: nothing dies (#21) and nothing breeds (#20), so selection
@@ -866,10 +865,12 @@ DEFAULT_WORLD = "demo"
 DEMO_PACING = Pacing(
     ticks_per_second=1.0,
     schedule=WakeSchedule(watched_interval=1.0, absent=(Stage(until=math.inf, interval=3_600.0),)),
-    # The slowest stretch of a settled world, rounded down (#307, §8.5): over seeds 0-2, ticks
-    # 3,000-6,000 (2,800-4,000 animals) ran 4.6-13.3 ticks a second per 250-tick window, median
-    # 9.3, on the development machine. A rate the median sustains would still fall behind in the
-    # slow windows, and a fast-forward that falls behind leaves a debt paid after the player leaves.
+    # Under the slowest stretch of a settled world (#307, §8.5). A rate the median sustains would
+    # still fall behind in the slow windows, and a fast-forward that falls behind leaves a debt paid
+    # after the player leaves. Re-measured for #330 once soil spreading (#327) made settled worlds
+    # larger: over seeds 0-2 and ticks 3,000-15,000 (2,700-7,800 animals), 250-tick windows ran
+    # 5.1-26.7 ticks a second, median 11.8, with six worlds timed at once
+    # (docs/spikes/pace-ceiling.md). #307 had measured 4.6-13.3.
     fastest_ticks_per_second=4.0,
 )
 PACING = {"demo": DEMO_PACING, "temperate": DEMO_PACING}
