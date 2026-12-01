@@ -25,6 +25,18 @@ user and one world, and replacing it later sits behind the protocol where no cli
 **The game client is served from here too** (#292, decision 5; #306): a path that is not an API
 route is a file of the built client, so one process and one origin serve the whole game and no
 route needs a CORS policy.
+
+**Only the world's own pages may use the API** (#335, option A). Sending no CORS headers stops
+another site *reading* a response. It does not stop that site *sending* a request, and a browser
+sends a `text/plain` POST cross-site without asking first. A name rebound to this machine is
+same-origin with it, so CORS does not stop it reading either. So:
+
+- a request must name this server in `Host`: a loopback name, or the address it is bound to;
+- an API request must not come from another site, as `Origin` or `Sec-Fetch-Site` say;
+- a POST must be `application/json`, which a browser will not send cross-site without asking.
+
+The client's own files answer any site, so a link can open the game. Each request is bounded too:
+its body, how long its connection may sit silent, and how many streams may be open.
 """
 
 from __future__ import annotations
@@ -38,7 +50,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import api
 from api import wire
@@ -47,6 +59,29 @@ from scheduler import CatchUp, Progress, Timeline, WakeSchedule
 # How often an idle stream sends a comment line. Writing is the only way a server learns that a
 # client has gone, so without it a closed viewer would count as watching until the next wake.
 _KEEPALIVE_SECONDS = 15.0
+
+# How long one read or write on a connection may wait before the connection is dropped. On
+# loopback nothing a client does honestly takes a measurable fraction of it. A stream writes every
+# `_KEEPALIVE_SECONDS`, so this ends a stream whose client stopped reading; an idle keep-alive
+# connection is closed after it, and a browser opens a new one.
+_SOCKET_TIMEOUT_SECONDS = 30.0
+
+# The largest request body read. The largest request is a fence or a name, a few hundred bytes.
+_LARGEST_REQUEST_BYTES = 64 * 1024
+
+# Progress events a stream holds for a client that has not read them yet. A client keeping up holds
+# one. Past this the oldest is dropped: each carries the whole status, so the newest supersedes it.
+_STREAM_BACKLOG = 32
+
+# Streams open at once. A player has the game in a tab or two, and perhaps the viewer. A closed tab's
+# stream lingers until its next write, at most `_KEEPALIVE_SECONDS`, so this leaves room for reloads.
+_MOST_STREAMS = 16
+
+# Names that reach this machine whatever DNS says, so no rebinding can produce them.
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+# What `Sec-Fetch-Site` says for a request a page of this origin made, or the player typed.
+_OWN_SITE = frozenset({"same-origin", "none"})
 
 # What the built client is made of, and what each is served as. A table rather than `mimetypes`,
 # because on Windows `mimetypes` reads the registry, which commonly maps `.js` to `text/plain`, and
@@ -161,7 +196,7 @@ class Service:
         with self._watchers_lock:
             self._retime(self._timeline.at_own_rate(self.clock()))
             for watcher in self._watchers:
-                watcher.put(None)
+                _offer(watcher, None)
 
     def _tick_forever(self) -> None:
         while not self._stop.is_set():
@@ -173,9 +208,14 @@ class Service:
 
     def attach(self) -> queue.Queue[Optional[Progress]]:
         """Open a stream. Wakes the ticker, so the short interval applies from now rather than
-        from whenever the long one would have ended."""
-        watcher: queue.Queue[Optional[Progress]] = queue.Queue()
+        from whenever the long one would have ended.
+
+        Raises `api.Refused` when `_MOST_STREAMS` are already open.
+        """
+        watcher: queue.Queue[Optional[Progress]] = queue.Queue(maxsize=_STREAM_BACKLOG)
         with self._watchers_lock:
+            if len(self._watchers) >= _MOST_STREAMS:
+                raise api.Refused(f"{_MOST_STREAMS} streams are already open; close one first")
             self._watchers.append(watcher)
         self.seen()
         self._wake.set()
@@ -238,7 +278,7 @@ class Service:
     def _announce(self, progress: Progress) -> None:
         with self._watchers_lock:
             for watcher in self._watchers:
-                watcher.put(progress)
+                _offer(watcher, progress)
 
     # -- serving ------------------------------------------------------------------------------
 
@@ -257,9 +297,34 @@ class Service:
 
         Handler.service = service
         Handler.client = client.resolve() if client is not None else None
+        Handler.names = _LOOPBACK_NAMES | {host.lower()}
         server = ThreadingHTTPServer((host, port), Handler)
         server.daemon_threads = True
         return server
+
+
+def _name_in(host: str) -> str:
+    """The name a `Host` header gives, lowercased and without its port: `[::1]:80` is `::1`."""
+    if host.startswith("["):
+        return host[1:].partition("]")[0].lower()
+    name, colon, _port = host.rpartition(":")
+    return (name if colon else host).lower()
+
+
+def _offer(watcher: queue.Queue[Optional[Progress]], item: Optional[Progress]) -> None:
+    """Queue `item` on a stream without waiting, dropping the oldest if the stream is full.
+
+    Never blocks, because the caller holds `_watchers_lock`, and a stream's thread takes that lock
+    to detach: waiting on it for room would wait forever. The caller holding the lock also makes it
+    the only one putting, so the loop ends as soon as one item has been dropped.
+    """
+    while True:
+        try:
+            watcher.put_nowait(item)
+            return
+        except queue.Full:
+            with contextlib.suppress(queue.Empty):
+                watcher.get_nowait()
 
 
 class _Locked:
@@ -305,23 +370,61 @@ _WRITES: dict[str, Callable[[api.Session, Any], object]] = {
 class _Handler(BaseHTTPRequestHandler):
     service: Service
     client: Optional[Path] = None
+    # The names this server answers to in `Host`: the loopback names and the address it is bound to.
+    names: frozenset[str] = _LOOPBACK_NAMES
     protocol_version = "HTTP/1.1"
+    # Read by `StreamRequestHandler.setup`, which sets it on the socket. `handle_one_request`
+    # catches the timeout, wherever in a request it lands, and closes the connection.
+    timeout = _SOCKET_TIMEOUT_SECONDS
 
     def do_GET(self) -> None:  # noqa: N802 - the name http.server dispatches on
-        self.service.seen()
+        answer = self._read_route()
+        if answer is None:
+            if self._admitted(api=False):
+                self._serve_client()
+        elif self._admitted(api=True):
+            answer()
+
+    def _read_route(self) -> Optional[Callable[[], None]]:
+        """What answers a GET of this path, or None for a file of the client."""
         if self.path == "/events":
-            self._stream()
-            return
+            return self._stream
         if self.path == "/pace":
-            self._answer(self.service.pace, world=False)
-            return
+            return lambda: self._answer(self.service.pace, world=False)
         for pattern, call in _READS:
             match = pattern.match(self.path)
             if match:
                 args = [unquote(group) for group in match.groups()]
-                self._answer(lambda: call(self.service.session, *args))
-                return
-        self._serve_client()
+                return lambda: self._answer(lambda: call(self.service.session, *args))
+        return None
+
+    def _admitted(self, *, api: bool) -> bool:
+        """Whether to answer this request at all. If not, it is answered with 403 here.
+
+        `Host` must be a name this server answers to, or a page at a name rebound to this machine
+        is same-origin with it. An API request must also not come from another site. `Origin` must
+        be this server's own, as `Host` names it, which is also what a page behind the client's
+        development proxy sends (Vite forwards `Host` unchanged). `Sec-Fetch-Site` must say the
+        same origin or none. `same-site` is refused, because every port on a machine is one site.
+
+        An admitted request counts as the player looking. A refused one is no player's.
+        """
+        host = self.headers.get("Host", "")
+        if _name_in(host) not in self.names:
+            return self._refuse(f"this server does not answer to the name {host!r}")
+        if api:
+            origin = self.headers.get("Origin")
+            if origin is not None and urlsplit(origin).netloc.lower() != host.lower():
+                return self._refuse(f"the world answers only its own pages, not {origin}")
+            site = self.headers.get("Sec-Fetch-Site")
+            if site is not None and site not in _OWN_SITE:
+                return self._refuse(f"the world answers only its own pages, not a {site} request")
+        self.service.seen()
+        return True
+
+    def _refuse(self, reason: str) -> bool:
+        self._unread(403, "PermissionError", reason)
+        return False
 
     def _serve_client(self) -> None:
         """A file of the built client, or 404. `/` is its `index.html`.
@@ -347,14 +450,17 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:  # noqa: N802
-        self.service.seen()
+        if not self._admitted(api=True):
+            return
         call = _WRITES.get(self.path)
         if call is None and self.path != "/pace":
-            self._error(404, "LookupError", f"no such route: {self.path}")
+            self._unread(404, "LookupError", f"no such route: {self.path}")
             return
-        length = int(self.headers.get("Content-Length", 0))
+        body = self._body()
+        if body is None:
+            return
         try:
-            request = wire.loads(self.rfile.read(length))
+            request = wire.loads(body)
         except (ValueError, KeyError, TypeError) as bad:
             self._error(400, "ValueError", f"not a request: {bad}")
             return
@@ -362,6 +468,35 @@ class _Handler(BaseHTTPRequestHandler):
             self._answer(lambda: self._set_pace(request), world=False)
             return
         self._answer(lambda: call(self.service.session, request))
+
+    def _body(self) -> Optional[bytes]:
+        """The request's body, or None once it has been refused unread.
+
+        JSON is required because it is what a browser will not send to another site without
+        asking it first, and this server never says yes. A length is required, and must be
+        digits, since `int` would also take `-1`, `+10` and `1_0`. A length past
+        `_LARGEST_REQUEST_BYTES` is refused before anything is read.
+        """
+        if self.headers.get_content_type() != "application/json":
+            self._unread(415, "ValueError", "a request is application/json")
+            return None
+        length = self.headers.get("Content-Length")
+        if length is None:
+            self._unread(411, "ValueError", "a request says its Content-Length")
+            return None
+        if not (length.isascii() and length.isdigit()):
+            self._unread(400, "ValueError", f"not a length: {length!r}")
+            return None
+        if int(length) > _LARGEST_REQUEST_BYTES:
+            self._unread(413, "ValueError", f"a request of {length} bytes is too large")
+            return None
+        return self.rfile.read(int(length))
+
+    def _unread(self, code: int, kind: str, message: str) -> None:
+        """Answer with an error, leaving the body unread, and close. Kept open, the connection's
+        next request would be read from the middle of this one's body."""
+        self.close_connection = True
+        self._error(code, kind, message)
 
     def _set_pace(self, request: object) -> api.Pace:
         if not isinstance(request, api.PaceRequest):
@@ -386,7 +521,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _stream(self) -> None:
         """Server-sent events: one `progress` event per catch-up chunk, until the client leaves
         or the service stops."""
-        watcher = self.service.attach()
+        try:
+            watcher = self.service.attach()
+        except api.Refused as full:
+            self._error(503, "Refused", str(full))
+            return
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
