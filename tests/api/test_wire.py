@@ -81,3 +81,91 @@ def test_the_text_is_plain_json():
     payload = wire.dumps(api.Status(tick=1, collapsed=False, living=2, splits=0))
 
     assert json.loads(payload) == {"tick": 1, "collapsed": False, "living": 2, "splits": 0, "$type": "Status"}
+
+
+class TestADecodedValueIsTheTypeItsFieldsDeclare:
+    """#334: a dataclass checks no types, so the codec does, against each field's annotation.
+
+    Every request a client sends arrives through `decode`. A field the session reads as an int
+    that arrives as 1.5 is queued, charged and then raises inside a tick (#333), so a wrong type
+    has to be refused here, as a 400, before anything can act on it.
+    """
+
+    def test_a_fractional_count_is_refused(self):
+        with pytest.raises(TypeError, match="count"):
+            wire.loads(b'{"$type":"CullRequest","species_id":0,"count":1.5}')
+
+    def test_a_boolean_is_not_an_int(self):
+        """JSON's `true` is Python's `True`, which is an int, and would name species 1."""
+        with pytest.raises(TypeError, match="species_id"):
+            wire.loads(b'{"$type":"SpeciesNameRequest","species_id":true,"name":"x"}')
+
+    def test_a_boolean_is_not_a_float(self):
+        with pytest.raises(TypeError, match="ticks_per_second"):
+            wire.loads(b'{"$type":"PaceRequest","ticks_per_second":false}')
+
+    @pytest.mark.parametrize("number", [b"NaN", b"Infinity", b"-Infinity", b"1e999"])
+    def test_a_float_must_be_finite(self, number):
+        """`json.loads` accepts the NaN and Infinity literals, and reads 1e999 as infinity."""
+        with pytest.raises(ValueError, match="first_x"):
+            wire.loads(b'{"$type":"FenceRequest","first_x":' + number + b',"first_y":0,"second_x":2,"second_y":2}')
+
+    def test_an_integer_where_a_float_is_declared_arrives_as_a_float(self):
+        """`JSON.stringify(2.0)` is "2", so a browser sends whole-numbered floats as integers."""
+        fence = wire.loads(b'{"$type":"FenceRequest","first_x":1,"first_y":2,"second_x":9,"second_y":7}')
+
+        assert fence == FenceRequest(1.0, 2.0, 9.0, 7.0)
+        assert all(type(getattr(fence, name)) is float for name in ("first_x", "first_y", "second_x", "second_y"))
+
+    def test_a_string_where_a_number_is_declared_is_refused(self):
+        with pytest.raises(TypeError, match="first_y"):
+            wire.loads(b'{"$type":"FenceRequest","first_x":0,"first_y":"a","second_x":2,"second_y":2}')
+
+    def test_a_field_the_type_does_not_have_is_refused(self):
+        """Dropping it silently would hide a client and a server that disagree about a shape."""
+        with pytest.raises(TypeError, match="surplus"):
+            wire.loads(b'{"$type":"CullRequest","species_id":0,"count":1,"surplus":3}')
+
+    def test_a_missing_field_is_refused(self):
+        with pytest.raises(TypeError, match="count"):
+            wire.loads(b'{"$type":"CullRequest","species_id":0}')
+
+    def test_a_nested_value_must_be_the_type_its_field_declares(self):
+        status = '{"$type":"Pace","ticks_per_second":1,"own_ticks_per_second":1,"fastest_ticks_per_second":4}'
+        with pytest.raises(TypeError, match="status"):
+            wire.loads(('{"$type":"Progress","done":1,"owed":2,"status":' + status + "}").encode())
+
+    def test_a_fixed_length_tuple_must_have_its_length(self):
+        info = wire.encode(
+            api.WorldInfo(
+                name="w", seed=0, width=1.0, height=1.0, grid_shape=(2, 3), cell_size=1.0,
+                gene_names=("size",), field_layers=(), conditions=(), cull_survivors=2,
+            )
+        )
+        info["grid_shape"] = [2, 3, 4]
+        with pytest.raises(ValueError, match="grid_shape"):
+            wire.decode(info)
+
+    def test_an_optional_field_takes_none_or_its_type_and_nothing_else(self):
+        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":null}') == api.Quote(cost=1.0, refusal=None)
+        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":"no"}') == api.Quote(cost=1.0, refusal="no")
+        with pytest.raises(TypeError, match="refusal"):
+            wire.loads(b'{"$type":"Quote","cost":1,"refusal":3}')
+
+    def test_column_bytes_must_be_base64(self):
+        with pytest.raises(ValueError, match="data"):
+            wire.loads(b'{"$type":"Column","dtype":"<f4","shape":[1],"data":"not base64!"}')
+
+    def test_a_run_of_numbers_is_held_to_the_same_rules_and_names_the_item_at_fault(self, session):
+        """Number tuples are checked a whole list at a time for speed. A bad item still has to be
+        refused, and named, exactly as it would be on its own."""
+        sample = wire.encode(session.history()[-1])
+        sample["species_divergence"] = [0.5, float("nan")]
+        with pytest.raises(ValueError, match=r"species_divergence\[1\]"):
+            wire.decode(sample)
+
+        column = wire.encode(Column.of(np.zeros(3, dtype=np.float32)))
+        for shape in ([True], [3.0]):
+            column["shape"] = shape
+            with pytest.raises(TypeError, match=r"shape\[0\]"):
+                wire.decode(column)

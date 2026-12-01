@@ -97,6 +97,21 @@ class TestTheWorldTicksOnItsOwn:
         assert service.wake(clock.now + 10_000.0) == 5
 
 
+def post(remote, path, payload):
+    """(status, body) for a raw POST, so a test can send what no well-behaved client would."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        remote._url + path, data=payload, method="POST", headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as failed:
+        return failed.code, failed.read()
+
+
 class TestTheProtocol:
     def test_a_remote_frame_is_the_local_frame(self, served):
         service, session, remote, clock = served
@@ -132,6 +147,22 @@ class TestTheProtocol:
         service.wake(clock.now)
 
         assert remote.ledger().records[-1].cost == quote.cost
+
+    def test_a_request_of_the_wrong_type_is_refused_before_it_is_queued(self, served):
+        """#334: a fractional cull used to be queued, charged at the boundary, and then raise inside
+        the tick. Refused at the door, it never reaches the ledger and the world ticks on."""
+        service, _session, remote, clock = served
+        before = remote.ledger()
+
+        status, body = post(remote, "/request", b'{"$type":"CullRequest","species_id":0,"count":1.5}')
+        clock.now += 1.0
+        service.wake(clock.now)
+
+        assert status == 400
+        assert b"count" in body
+        assert remote.ledger().records == before.records
+        assert remote.ledger().balance >= before.balance
+        assert remote.status().tick > 0
 
     def test_a_species_named_remotely_is_named_at_once(self, served):
         """#314: a name is not an intervention, so it waits for no tick boundary."""
