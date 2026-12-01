@@ -2000,6 +2000,11 @@ wrapping work. If it is not, no amount of service code will save it.
 - **One codec, `api.wire`, used by both ends.** A dataclass is encoded from its own definition and
   tagged with its type's name, so no message shape is written down anywhere twice. Only
   `api.values`' own types decode. NaN and infinity are refused, since `JSON.parse` rejects them.
+  **Every decoded field is checked against its annotation** (#334), because a dataclass checks
+  nothing, and a cull of 1.5 animals passed `Cull`'s own check, was charged, and raised inside the
+  tick. An int is never a bool, a float is finite, and a field the type lacks is refused rather
+  than dropped. So a malformed request is a 400 before anything can queue it. It costs a remote
+  viewer 79 ms per full 2,000-sample history against 60 before.
 - **A state directory holds the founding, the timeline and the snapshot.** The founding
   (`world.json`: the world's name, seed, founders, scenario and anchor) is written once and never
   changes, so it cannot disagree with a newer snapshot. The timeline (`timeline.json`) holds every rate change
