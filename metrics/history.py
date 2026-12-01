@@ -188,7 +188,7 @@ class MetricHistory:
         self._previous: Optional[tuple[int, int]] = None
         self._subscribers: list[Callable[[Sample], None]] = []
         # Species id -> the tick of the first sample that found none of it allocated, born or
-        # gestating. See `extinct_at`.
+        # gestating, or of the collapse if that came first. See `extinct_at`.
         self._extinctions: dict[int, int] = {}
 
     def subscribe(self, callback: Callable[[Sample], None]) -> None:
@@ -258,6 +258,10 @@ class MetricHistory:
         """The tick of the first sample that found `species_id` with nobody allocated, or `None`
         while it has members, born or gestating.
 
+        A world that collapses between samples is never sampled again, so the collapse is noted
+        at the tick it happened instead (`note_collapse`, #336). A species that dies out while
+        others live is still found at the next sample, up to a cadence late.
+
         Kept beside the window rather than read off it, because the window forgets: it holds the
         last `history_limit` samples, and a goal asking whether a daughter died within a generation
         of its split (#317) must still have the answer a week later. Extinction is permanent, since
@@ -274,6 +278,14 @@ class MetricHistory:
     def extinctions(self) -> dict[int, int]:
         """Every extinction recorded, species id to tick, for a snapshot to carry (#31)."""
         return dict(self._extinctions)
+
+    def note_collapse(self, tick: int) -> None:
+        """The world collapsed in `tick` (§2.7): every species has died out, by then at the latest.
+
+        No sample is taken, so samples stay on the cadence that `FirstSplit`'s due tick and the
+        income window both read off. A species already found extinct keeps its earlier tick.
+        """
+        self._note_extinctions(tick)
 
     def _note_extinctions(self, tick: int) -> None:
         allocated = np.bincount(
