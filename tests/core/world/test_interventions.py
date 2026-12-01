@@ -118,6 +118,24 @@ class TestTheLedgerAndTheHistoryAgree:
 
         assert queue.balance == pytest.approx(20.0 - sum(r.cost for r in queue.history))
 
+    def test_an_intervention_that_raises_is_not_charged(self):
+        """#333: charged before it applied, a cull that raised left the balance down with no line
+        to say why, and the ledger stopped reconciling. Charged after, the ledger never shows a
+        charge for an intervention that did not happen."""
+
+        class Breaks(Noted):
+            def apply(self, store):
+                raise RuntimeError("broke halfway")
+
+        queue = Interventions(balance=10.0)
+        queue.request(Breaks(price=3.5))
+
+        with pytest.raises(RuntimeError, match="broke halfway"):
+            queue.apply_pending(store=None, tick=7)
+
+        assert queue.balance == 10.0
+        assert queue.history == []
+
     def test_a_refusal_is_recorded_with_its_reason(self):
         """The one a player who was away depends on. §2.4 makes absence the normal case, and an
         intervention that quietly did nothing is the obituary §2.7 exists to avoid."""

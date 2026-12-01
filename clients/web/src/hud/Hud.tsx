@@ -110,6 +110,12 @@ export function Hud(props: Props) {
       </header>
 
       {status?.collapsed && <div className="banner">This world has ended: nothing in it is alive, and nothing can be born.</div>}
+      {status !== null && status.failure !== null && (
+        <div className="banner failure">
+          This world stopped at {simTime(status.tick)}: the simulation failed ({status.failure}). Restart the service to go on from
+          its last save.
+        </div>
+      )}
       {props.failure !== null && <div className="banner failure">Lost the world: {props.failure}</div>}
 
       <aside className="tools">

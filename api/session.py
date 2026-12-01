@@ -140,14 +140,28 @@ class Session:
         # `core/`, because a name is presentation and nothing that decides an outcome may read it.
         # Saved with the snapshot, so a restore brings back names and lineage from one moment.
         self._names: dict[int, str] = {}
+        # Why the world stopped, once a tick has raised (#333). See `advance`.
+        self._failure: Optional[str] = None
 
     # -- control ------------------------------------------------------------------------------
 
     def advance(self, ticks: int) -> Status:
-        """Run `ticks` whole ticks, or none once the run has collapsed (§2.7)."""
+        """Run `ticks` whole ticks, or none once the run has collapsed (§2.7).
+
+        **A tick that raises stops the world.** The error is raised to the caller, and from then on
+        the session refuses everything that would change or save the world, while every read still
+        answers. A tick that raised partway may have left columns half-written, so running on from
+        them would hide the failure (§8.7), and saving them would replace the last good snapshot,
+        the only copy of the world (§3.2). The status says why it stopped.
+        """
         if ticks < 1:
             raise ValueError(f"advance at least one tick, got {ticks}")
-        self._world.loop.advance(ticks)
+        self._running()
+        try:
+            self._world.loop.advance(ticks)
+        except Exception as error:
+            self._failure = f"{type(error).__name__}: {error}"
+            raise
         return self.status()
 
     def status(self) -> Status:
@@ -157,10 +171,19 @@ class Session:
             collapsed=loop.collapsed,
             living=len(self._living()),
             splits=len(self._world.speciation.lineage.splits()),
+            failure=self._failure,
         )
+
+    def _running(self) -> None:
+        """Raise `Refused` if a tick has raised: see `advance`."""
+        if self._failure is not None:
+            raise Refused(
+                f"the world stopped at tick {self._world.loop.tick_count}: {self._failure}"
+            )
 
     def save(self, path: str) -> str:
         """Write the world to `path`, returning where it went."""
+        self._running()
         return str(save(self._world, Path(path), self._names))
 
     def load(self, path: str) -> Status:
@@ -169,6 +192,7 @@ class Session:
         In place, because a snapshot carries state and the config carries the rules (§3.2): a
         snapshot can only be opened into a world already built from the rules it was taken under.
         """
+        self._running()
         snapshot = Path(path)
         if not snapshot.exists():
             raise Refused(f"no save at {snapshot}")
@@ -397,6 +421,7 @@ class Session:
 
     def request(self, request: Request) -> None:
         """Queue `request` for the next tick boundary. The outcome lands in the ledger (#26)."""
+        self._running()
         self._interventions().request(self._intervention(request))
 
     def name(self, request: SpeciesNameRequest) -> SpeciesReport:
@@ -408,6 +433,9 @@ class Session:
         """
         if not isinstance(request, SpeciesNameRequest):
             raise TypeError(f"naming takes a SpeciesNameRequest, not {request!r}")
+        # Refused, though a name changes no outcome, because it is kept only by a snapshot, and a
+        # stopped world saves none: accepting it would tell the player it was kept.
+        self._running()
         if not 0 <= request.species_id < self._world.species.n_species:
             raise ValueError(f"no species {request.species_id} in this world")
         name = request.name.strip()

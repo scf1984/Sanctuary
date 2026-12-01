@@ -186,6 +186,7 @@ export interface Status {
   readonly collapsed: boolean;
   readonly living: number;
   readonly splits: number;
+  readonly failure: string | null;
 }
 
 export interface TerrainView {

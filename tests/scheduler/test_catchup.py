@@ -44,6 +44,7 @@ class CountingWorld:
             collapsed=self._collapsed(),
             living=0 if self._collapsed() else 1,
             splits=0,
+            failure=None,
         )
 
 

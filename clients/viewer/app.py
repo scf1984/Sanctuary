@@ -439,6 +439,8 @@ def run(
             # merely paused (§2.7). Everything after it is still true and still worth showing —
             # the charts are how you find out *why* it ended.
             ("*** COLLAPSED -- every animal is dead *** | " if status.collapsed else "")
+            # A served world whose tick raised (#333). In-process, the error reaches this loop.
+            + (f"*** STOPPED -- {status.failure} *** | " if status.failure else "")
             + f"{clock_text} | tick {status.tick} | "
             f"[tab] {layer or 'terrain'} | [v] {mode}"
             f" | [c] charts [g] trait [e] export"

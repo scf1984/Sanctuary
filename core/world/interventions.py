@@ -198,12 +198,16 @@ class Interventions:
         return refusal
 
     def _resolve(self, intervention: Intervention, store: EntityStore, tick: int) -> Record:
-        """Charge and apply one intervention, or record why not. Never raises for a refusal."""
+        """Apply and charge one intervention, or record why not. Never raises for a refusal.
+
+        Charged only once `apply` has returned (#333), so an intervention that raised is never on
+        the balance without a line in the history to say why: the ledger keeps reconciling.
+        """
         refusal = self.refusal_of(intervention)
         cost = intervention.cost()
         if refusal is not None:
             return Record(tick=tick, name=intervention.name, cost=0.0, refusal=refusal)
 
-        self.balance -= cost
         intervention.apply(store)
+        self.balance -= cost
         return Record(tick=tick, name=intervention.name, cost=cost)

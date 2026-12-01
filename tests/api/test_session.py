@@ -487,3 +487,61 @@ class TestScenario:
         playing.advance(30)
 
         np.testing.assert_array_equal(sandbox.frame().x.to_numpy(), playing.frame().x.to_numpy())
+
+
+class TestATickThatRaisesStopsTheWorld:
+    """#333: a tick that raised partway may have left columns half-written, so the session stops
+    rather than running on from them (§8.7), and says why."""
+
+    def broken(self, monkeypatch, ticks=5):
+        session = session_on(founders=20)
+        session.advance(ticks)
+
+        def raises(_ticks):
+            raise RuntimeError("a system broke")
+
+        monkeypatch.setattr(session._world.loop, "advance", raises)
+        return session
+
+    def test_the_error_reaches_whoever_advanced(self, monkeypatch):
+        session = self.broken(monkeypatch)
+
+        with pytest.raises(RuntimeError, match="a system broke"):
+            session.advance(1)
+
+    def test_the_status_says_the_world_stopped_and_why(self, monkeypatch):
+        session = self.broken(monkeypatch)
+        assert session.status().failure is None
+
+        with pytest.raises(RuntimeError):
+            session.advance(1)
+
+        assert session.status().failure == "RuntimeError: a system broke"
+        assert session.status().tick == 5
+
+    def test_nothing_changes_or_saves_a_stopped_world(self, monkeypatch, tmp_path):
+        """Not even a snapshot: one saved now would replace the last good one with a world that
+        may be half-written."""
+        session = self.broken(monkeypatch)
+        with pytest.raises(RuntimeError):
+            session.advance(1)
+
+        for call in (
+            lambda: session.advance(1),
+            lambda: session.request(CullRequest(species_id=0, count=2)),
+            lambda: session.name(api.SpeciesNameRequest(species_id=0, name="Grazers")),
+            lambda: session.save(str(tmp_path / "late.npz")),
+            lambda: session.load(str(tmp_path / "late.npz")),
+        ):
+            with pytest.raises(Refused, match="stopped at tick 5: RuntimeError: a system broke"):
+                call()
+        assert not (tmp_path / "late.npz").exists()
+
+    def test_a_stopped_world_can_still_be_read(self, monkeypatch):
+        """What it looked like when it stopped is what a player wants to see next."""
+        session = self.broken(monkeypatch)
+        with pytest.raises(RuntimeError):
+            session.advance(1)
+
+        assert session.frame().ids.shape == (session.status().living,)
+        assert session.quote(CullRequest(species_id=0, count=2)).cost > 0
