@@ -107,12 +107,17 @@ class Status:
         so a client sees it rise when a split lands, live or during catch-up, and fetches
         `species()` to see what it was. A count rather than the split itself, because a client
         that missed an event, or opens after an absence, reads the same record either way.
+    failure: why the world stopped, if a tick raised (#333): the error, as its type and message.
+        None for a world that runs. Unlike `collapsed`, which is the ecology ending the run, this is
+        the program failing, and the world stays at `tick` until the process is restarted from its
+        last snapshot.
     """
 
     tick: int
     collapsed: bool
     living: int
     splits: int
+    failure: Optional[str]
 
 
 @dataclass(frozen=True)

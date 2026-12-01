@@ -60,8 +60,10 @@ def run(
     stopping: threading.Event,
     clock: Callable[[], float] = time.time,
     announce: Callable[[str], None] = lambda line: print(line, flush=True),
-) -> Path:
-    """Serve until `stopping` is set, then drain and snapshot. Returns where the snapshot went."""
+) -> Optional[Path]:
+    """Serve until `stopping` is set, then drain and snapshot. Returns where the snapshot went, or
+    None when a tick raised and the world stopped (#333): the last good snapshot stands, since the
+    world may be half-written, and a restart continues from it."""
     asked = {
         "world": args.world,
         "seed": args.seed,
@@ -117,6 +119,13 @@ def run(
     service.stop()
     server.shutdown()
     server.server_close()
+    if service.failed:
+        status = session.status()
+        announce(
+            f"not saved: the world stopped at tick {status.tick} ({status.failure}); "
+            f"the last snapshot in {args.state} stands"
+        )
+        return None
     with service.lock:
         saved = close_world(session, args.state)
     announce(f"saved {saved} at tick {session.status().tick}")
@@ -128,7 +137,9 @@ def main() -> None:
     for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: stopping.set())
-    run(parse(), stopping)
+    if run(parse(), stopping) is None:
+        # A supervisor reading the exit code should see a world that stopped as a failure.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

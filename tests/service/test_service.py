@@ -719,3 +719,64 @@ class TestARequestIsBounded:
 
         service.detach(watchers.pop())
         service.attach()
+
+
+class TestATickThatRaises:
+    """#333: the ticker used to die silently, while every route went on answering 200 about a
+    world that would never move again."""
+
+    def break_the_world(self, session, monkeypatch, after=0):
+        loop = session._world.loop
+        real = loop.advance
+        calls = {"n": 0}
+
+        def advance(ticks):
+            calls["n"] += 1
+            if calls["n"] > after:
+                raise RuntimeError("a system broke")
+            return real(ticks)
+
+        monkeypatch.setattr(loop, "advance", advance)
+
+    def test_the_world_stops_and_every_watcher_is_told_why(self, served, monkeypatch, capfd):
+        service, session, _remote, clock = served
+        self.break_the_world(session, monkeypatch, after=1)
+        watcher = service.attach()
+
+        clock.now += 25.0
+        assert service.wake(clock.now) == 10
+
+        news = [watcher.get_nowait() for _ in range(watcher.qsize())]
+        assert [p.status.failure for p in news] == [None, "RuntimeError: a system broke"]
+        assert news[-1].status.tick == 10
+        assert news[-1].done == news[-1].owed == 10
+        assert service.failed
+        assert "RuntimeError: a system broke" in capfd.readouterr().err
+
+    def test_a_stopped_world_is_reported_over_the_wire_and_refuses_writes(self, served, monkeypatch):
+        service, session, remote, clock = served
+        self.break_the_world(session, monkeypatch)
+        clock.now += 5.0
+        service.wake(clock.now)
+
+        assert remote.status().failure == "RuntimeError: a system broke"
+        assert remote.frame().ids.shape[0] > 0
+        with pytest.raises(Refused, match="stopped at tick 0"):
+            remote.request(CullRequest(species_id=0, count=2))
+
+    def test_the_ticker_stops_rather_than_retrying(self, monkeypatch):
+        """A tick that raised once raises again from the same state, and every retry would print
+        the same traceback."""
+        session = api.create("demo", seed=3, founders=20)
+        clock = Clock()
+        service = make_service(
+            session, Anchor(clock.now - 30.0, 0, 1.0), SCHEDULE, clock, chunk=10
+        )
+        self.break_the_world(session, monkeypatch)
+
+        service.start()
+        service._ticker.join(timeout=10.0)
+
+        assert not service._ticker.is_alive()
+        assert service.failed
+        service.stop()

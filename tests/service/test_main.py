@@ -113,3 +113,38 @@ def test_a_pause_ends_when_the_service_stops_and_the_restart_runs_at_the_worlds_
     assert remote.pace().ticks_per_second == remote.pace().own_ticks_per_second
     stopping.set()
     thread.join(timeout=30.0)
+
+
+def test_a_world_that_stopped_is_not_saved_over_its_last_good_snapshot(tmp_path, monkeypatch):
+    """#333: the snapshot is the only copy of a world (§3.2), and a tick that raised may have left
+    it half-written. The last good one stands, and the restart continues from it."""
+    from core.world.tick import TickLoop
+
+    clock = {"now": 1_000.0}
+    tick = lambda: clock["now"]  # noqa: E731 - a clock set by hand
+    stopping, thread, _lines, _remote = serve(tmp_path / "w", clock=tick)
+    stopping.set()
+    thread.join(timeout=30.0)
+    snapshot = tmp_path / "w" / "snapshot.npz"
+    good = snapshot.read_bytes()
+
+    real = TickLoop.advance
+
+    def raises(self, ticks):
+        # Loading a snapshot advances by zero ticks to settle the world; only a tick breaks.
+        if ticks:
+            raise RuntimeError("a system broke")
+        return real(self, ticks)
+
+    monkeypatch.setattr(TickLoop, "advance", raises)
+    clock["now"] += 25.0
+    stopping, thread, lines, remote = serve(tmp_path / "w", clock=tick)
+    deadline = time.time() + 30.0
+    while remote.status().failure is None and time.time() < deadline:
+        time.sleep(0.05)
+    stopping.set()
+    thread.join(timeout=30.0)
+
+    assert snapshot.read_bytes() == good
+    assert lines[-1] == ("saved", None)
+    assert any("not saved" in line and "a system broke" in line for line in lines if isinstance(line, str))

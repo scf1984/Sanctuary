@@ -2024,6 +2024,17 @@ wrapping work. If it is not, no amount of service code will save it.
   since the anchor (§2.4), rewritten before each takes effect. A restart rebuilds the world from
   the founding, restores the snapshot, and pays the downtime from the timeline. A snapshot is replaced only once the new one is whole. A hard kill
   loses everything since the last graceful stop, which is #52's to solve.
+- **A tick that raises stops the world** (#333, option B). A tick that raised partway may have
+  left columns half-written, so running on would hide the failure (§8.7). `Session.advance` raises
+  the error to its caller and latches it. From then on the session refuses advancing, requests,
+  names, saving and loading, while every read still answers, and `Status.failure` says why. The
+  service prints the traceback to stderr once, stops its ticker rather than retrying the same
+  state, and sends every watcher a last progress carrying that status. The game client shows it
+  as a banner. A graceful stop then **does not save**, because the snapshot is the only copy of the
+  world (§3.2) and the last good one stands. The process exits 1, and a restart continues from
+  that snapshot. What it forecloses: carrying on in the same process. An intervention is charged
+  only once it has applied, so one that raised never leaves the balance down with no line in the
+  history to say why.
 
 ### 3.2 Infrastructure
 

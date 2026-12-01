@@ -47,6 +47,7 @@ import math
 import queue
 import re
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -142,6 +143,7 @@ class Service:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._ticker: Optional[threading.Thread] = None
+        self._failed = False
 
     # -- ticking ------------------------------------------------------------------------------
 
@@ -167,14 +169,32 @@ class Service:
 
         Stops at the next chunk boundary once `stop()` is called, so a shutdown during a long
         catch-up waits for one chunk rather than for the whole absence.
+
+        **A tick that raises stops the world** (#333), and the session latches it (`Session.advance`).
+        The traceback goes to stderr, the one record of what raised until #54 gives the service a
+        log, and every watcher hears a last progress whose status says why. That progress's `owed`
+        is what this run paid, since a stopped world will pay nothing more. Without this the
+        ticker thread ended silently while every route went on answering 200.
         """
         done = 0
-        for progress in self._catchup.run(now):
-            done = progress.done
-            self._announce(progress)
-            if self._stop.is_set():
-                break
+        try:
+            for progress in self._catchup.run(now):
+                done = progress.done
+                self._announce(progress)
+                if self._stop.is_set():
+                    break
+        except Exception:
+            traceback.print_exc()
+            self._failed = True
+            with self.lock:
+                status = self.session.status()
+            self._announce(Progress(done=done, owed=done, status=status))
         return done
+
+    @property
+    def failed(self) -> bool:
+        """Whether a tick has raised, which stops the ticker for good: see `wake`."""
+        return self._failed
 
     def start(self) -> None:
         """Start the ticker. Its first wake is immediate, so a restarted service pays its
@@ -201,6 +221,10 @@ class Service:
     def _tick_forever(self) -> None:
         while not self._stop.is_set():
             self.wake(self.clock())
+            # Not retried after a failure: the same state raises again, printing the same
+            # traceback every wake for as long as the process runs.
+            if self._failed:
+                return
             self._wake.wait(timeout=self.next_interval())
             self._wake.clear()
 
