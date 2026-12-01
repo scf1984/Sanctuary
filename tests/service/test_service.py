@@ -507,3 +507,215 @@ class TestTheGameClientIsServedFromHere:
             server.server_close()
         assert status == 404
         assert b"not served" in body
+
+
+def ask(base, method, path, headers=(), body=None, length=True):
+    """(status, body) for a request built by hand, as a page on another site would build it.
+
+    headers: extra headers, a `Host` among them replacing the one the connection would send.
+    length: False sends no Content-Length at all, which no library does on its own.
+    """
+    import http.client
+    from urllib.parse import urlsplit
+
+    address = urlsplit(base)
+    connection = http.client.HTTPConnection(address.hostname, address.port, timeout=10)
+    try:
+        headers = dict(headers)
+        connection.putrequest(method, path, skip_host="Host" in headers, skip_accept_encoding=True)
+        for name, value in headers.items():
+            connection.putheader(name, value)
+        if length and body is not None and "Content-Length" not in headers:
+            connection.putheader("Content-Length", str(len(body)))
+        connection.endheaders(body)
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+JSON = {"Content-Type": "application/json"}
+CULL = b'{"$type":"CullRequest","species_id":0,"count":2}'
+ELSEWHERE = "https://elsewhere.example"
+
+
+class TestOnlyTheWorldsOwnPagesReachIt:
+    """#335: sending no CORS headers stops another site reading the world, not writing to it, and
+    a name rebound to this machine is not another site at all as far as a browser can tell."""
+
+    def test_a_cross_site_post_is_refused_before_it_is_queued(self, served):
+        service, _session, remote, clock = served
+        before = remote.ledger()
+
+        status, body = ask(remote._url, "POST", "/request", {**JSON, "Origin": ELSEWHERE}, CULL)
+        clock.now += 1.0
+        service.wake(clock.now)
+
+        assert status == 403
+        assert b"elsewhere.example" in body
+        assert remote.ledger().records == before.records
+
+    def test_a_post_that_needs_no_preflight_is_refused(self, served):
+        """A browser sends a `text/plain` body cross-site without asking first, and the body is
+        JSON all the same. Requiring JSON's own type is what makes a browser ask."""
+        service, _session, remote, clock = served
+        before = remote.ledger()
+
+        status, _ = ask(remote._url, "POST", "/request", {"Content-Type": "text/plain"}, CULL)
+        clock.now += 1.0
+        service.wake(clock.now)
+
+        assert status == 415
+        assert remote.ledger().records == before.records
+
+    @pytest.mark.parametrize("site", ["cross-site", "same-site"])
+    def test_a_browser_saying_the_request_is_from_another_site_is_refused(self, served, site):
+        """`same-site` too: every port on this machine is one site, so a page that another local
+        server serves is `same-site` to this one."""
+        _service, _session, remote, _clock = served
+
+        assert ask(remote._url, "GET", "/status", {"Sec-Fetch-Site": site})[0] == 403
+        assert ask(remote._url, "POST", "/request", {**JSON, "Sec-Fetch-Site": site}, CULL)[0] == 403
+
+    def test_the_worlds_own_pages_are_answered(self, served):
+        """What the game client sends: its own origin, and `same-origin` from the browser."""
+        service, _session, remote, clock = served
+        own = {**JSON, "Origin": remote._url, "Sec-Fetch-Site": "same-origin"}
+
+        assert ask(remote._url, "POST", "/request", own, CULL)[0] == 200
+        clock.now += 1.0
+        service.wake(clock.now)
+
+        assert len(remote.ledger().records) == 1
+        assert ask(remote._url, "GET", "/status", {"Sec-Fetch-Site": "none"})[0] == 200
+
+    def test_a_name_rebound_to_this_machine_is_not_answered(self, served):
+        """DNS rebinding: the page's origin is the rebound name, so it is same-origin with
+        whatever answers there. Only the `Host` it sends tells it apart."""
+        _service, _session, remote, _clock = served
+        port = remote._url.rsplit(":", 1)[1]
+        rebound = {"Host": f"attacker.example:{port}"}
+
+        assert ask(remote._url, "GET", "/status", rebound)[0] == 403
+        assert ask(remote._url, "GET", "/", rebound)[0] == 403
+        assert ask(remote._url, "POST", "/request", {**JSON, **rebound}, CULL)[0] == 403
+
+    @pytest.mark.parametrize("name", ["localhost", "127.0.0.1", "LocalHost"])
+    def test_every_loopback_name_is_answered(self, served, name):
+        _service, _session, remote, _clock = served
+        port = remote._url.rsplit(":", 1)[1]
+
+        assert ask(remote._url, "GET", "/status", {"Host": f"{name}:{port}"})[0] == 200
+
+    def test_a_request_naming_no_host_is_refused(self, served):
+        _service, _session, remote, _clock = served
+
+        assert ask(remote._url, "GET", "/status", {"Host": ""})[0] == 403
+
+    def test_a_cross_site_page_cannot_watch(self, served):
+        """A stream is what lets a player set the pace, and what the cap on streams counts."""
+        service, _session, remote, _clock = served
+
+        status, _ = ask(remote._url, "GET", "/events", {"Origin": ELSEWHERE})
+
+        assert status == 403
+        assert not service.watched
+
+    def test_a_refused_request_is_not_the_player_looking(self, served):
+        service, _session, remote, clock = served
+        clock.now += 500.0
+
+        ask(remote._url, "GET", "/status", {"Sec-Fetch-Site": "cross-site"})
+
+        assert service.last_seen < clock.now
+
+    def test_the_game_opens_from_a_link_on_another_site(self, client_served):
+        """Following a link is a cross-site navigation, and the client's files are no secret.
+        Only the API is kept to the world's own pages."""
+        status, body = ask(client_served, "GET", "/", {"Sec-Fetch-Site": "cross-site"})
+
+        assert status == 200
+        assert b"Sanctuary" in body
+
+
+class TestARequestIsBounded:
+    """#335: nothing a client sends can hold a thread, or memory, for as long as it likes."""
+
+    def test_a_body_too_large_for_any_request_is_refused_unread(self, served):
+        """Claimed and never sent: answered at once, which is only possible unread."""
+        _service, _session, remote, _clock = served
+
+        status, body = ask(remote._url, "POST", "/request", {**JSON, "Content-Length": "1000000000"}, b"")
+
+        assert status == 413
+        assert b"too large" in body
+
+    @pytest.mark.parametrize("length", ["ten", "-1", "1_0", "+10", "²"])
+    def test_a_length_that_is_not_one_is_refused(self, served, length):
+        """Superscript two is a digit to `str.isdigit` and not to `int`, and headers arrive as
+        Latin-1, so it is the one non-ASCII digit a client can send."""
+        _service, _session, remote, _clock = served
+
+        status, _ = ask(remote._url, "POST", "/request", {**JSON, "Content-Length": length}, b"")
+
+        assert status == 400
+
+    def test_a_body_with_no_length_is_refused(self, served):
+        _service, _session, remote, _clock = served
+
+        assert ask(remote._url, "POST", "/request", JSON, CULL, length=False)[0] == 411
+
+    def test_a_silent_connection_is_closed(self, served, monkeypatch):
+        """A client that opens a connection and says nothing, or starts a request and stops, does
+        not hold a thread forever."""
+        import socket
+        from urllib.parse import urlsplit
+
+        from service import server
+
+        assert 0 < server._Handler.timeout < math.inf
+        monkeypatch.setattr(server._Handler, "timeout", 0.2)
+        _service, _session, remote, _clock = served
+        address = urlsplit(remote._url)
+        unfinished = (
+            f"POST /request HTTP/1.1\r\nHost: {address.netloc}\r\nContent-Type: application/json"
+            "\r\nContent-Length: 10\r\n\r\n{"
+        ).encode()
+
+        for opening in (b"", unfinished):
+            with socket.create_connection((address.hostname, address.port), timeout=5) as raw:
+                raw.sendall(opening)
+                started = time.time()
+                while raw.recv(4096):
+                    pass
+                assert time.time() - started < 4.0
+
+    def test_a_stream_nobody_reads_keeps_only_its_latest_news(self, served):
+        """Each progress carries the whole status, so the newest supersedes the rest. Holding them
+        all would let a client that stopped reading grow the service's memory a chunk at a time."""
+        from service.server import _STREAM_BACKLOG
+
+        service, _session, _remote, clock = served
+        watcher = service.attach()
+
+        clock.now += 10.0 * (_STREAM_BACKLOG + 5)
+        service.wake(clock.now)
+
+        held = [watcher.get_nowait() for _ in range(watcher.qsize())]
+        assert len(held) == _STREAM_BACKLOG
+        assert held[-1].done == held[-1].owed
+        service.stop()
+        assert watcher.get_nowait() is None
+
+    def test_there_is_a_most_streams_open_at_once(self, served):
+        from service.server import _MOST_STREAMS
+
+        service, _session, remote, _clock = served
+        watchers = [service.attach() for _ in range(_MOST_STREAMS)]
+
+        with pytest.raises(Refused, match="streams"):
+            service.attach()
+        assert ask(remote._url, "GET", "/events")[0] == 503
+
+        service.detach(watchers.pop())
+        service.attach()

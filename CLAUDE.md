@@ -2005,6 +2005,19 @@ wrapping work. If it is not, no amount of service code will save it.
   tick. An int is never a bool, a float is finite, and a field the type lacks is refused rather
   than dropped. So a malformed request is a 400 before anything can queue it. It costs a remote
   viewer 79 ms per full 2,000-sample history against 60 before.
+- **Only the world's own pages may use the API** (#335, option A). Sending no CORS headers stops
+  another site reading a response, not sending a request. A browser sends a `text/plain` POST
+  cross-site without asking first, and a name rebound to 127.0.0.1 is same-origin with the
+  service. So `Host` must name a loopback name or the bound address. An API request must not come
+  from another site, by `Origin` or `Sec-Fetch-Site` (`same-site` too, since every port on a
+  machine is one site). A POST must be `application/json`, which a browser will not send
+  cross-site without a preflight, and the service never answers one. The client's files answer
+  any site, so a link can open the game. Vite's dev proxy keeps `Host` (`changeOrigin: false`),
+  so development passes the same checks. **What it forecloses:** reaching the service under a
+  name other than `--host`, such as from a phone on the LAN to a service bound to loopback.
+  Bounds come with it: a 64 KB body, read only after its length is checked; a 30-second socket
+  timeout; at most 16 streams; and 32 unread events per stream, after which the oldest is dropped,
+  since each carries the whole status.
 - **A state directory holds the founding, the timeline and the snapshot.** The founding
   (`world.json`: the world's name, seed, founders, scenario and anchor) is written once and never
   changes, so it cannot disagree with a newer snapshot. The timeline (`timeline.json`) holds every rate change
