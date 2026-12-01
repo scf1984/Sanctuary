@@ -246,3 +246,54 @@ class TestTheGoalSurvivesAReload:
 def test_a_goal_needs_a_generation_to_wait():
     with pytest.raises(ValueError, match="generation_ticks"):
         FirstSplit(generation_ticks=0)
+
+
+def collapse_at(built, tick):
+    """End the world inside tick `tick`, as a last death would: a system that runs last in the tick
+    and releases every animal, born or gestating."""
+
+    def everyone_dies():
+        if built.loop.tick_count + 1 == tick:
+            built.store.release(built.store.row_ids()[built.store.alive])
+
+    built.loop.systems = (*built.loop.systems, everyone_dies)
+
+
+class TestAWorldThatCollapsesBetweenSamples:
+    """#336: the recorder looks on its cadence, and a collapsed world is never advanced again, so
+    a world that died between two samples was never seen to have died."""
+
+    def test_the_goal_is_lost_at_the_tick_the_world_ended(self):
+        built = world()
+        collapse_at(built, 13)
+
+        built.loop.advance(40)
+
+        assert built.loop.tick_count == 13
+        assert built.loop.metrics.extinct_at(0) == 13
+        reading = assess(built)
+        assert reading.outcome == "lost"
+        assert reading.resolved_tick == 13
+
+    def test_after_a_split_both_species_end_with_the_world(self):
+        built = world()
+        built.loop.advance(5)
+        daughter = split_off(built, 20, tick=5)
+        collapse_at(built, 17)
+
+        built.loop.advance(40)
+
+        assert built.loop.metrics.extinct_at(0) == 17
+        assert built.loop.metrics.extinct_at(daughter) == 17
+        reading = assess(built)
+        assert reading.outcome == "lost"
+        assert reading.resolved_tick == 17
+
+    def test_a_collapse_on_the_cadence_is_noted_once_at_that_tick(self):
+        built = world()
+        collapse_at(built, 20)
+
+        built.loop.advance(40)
+
+        assert built.loop.metrics.extinctions == {0: 20}
+        assert built.loop.metrics.samples[-1].tick == 20

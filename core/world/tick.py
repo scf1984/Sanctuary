@@ -45,6 +45,14 @@ class MetricRecorder(Protocol):
         """Called once per tick, with the tick just completed. Sampling cadence is the recorder's."""
         ...
 
+    def note_collapse(self, tick: int) -> object:
+        """Called once, after the tick in which the world collapsed (§2.7), with that tick.
+
+        A recorder looking on its cadence would otherwise never see the end: a collapsed world is
+        not advanced again, so no later tick is offered (#336).
+        """
+        ...
+
 
 class TickLoop:
     """Advances a fixed, ordered list of systems by whole ticks.
@@ -175,6 +183,10 @@ class TickLoop:
                 # some columns from the old arrays and some from the new (§2.3), and this is the
                 # one caller that holds no view of its own to be invalidated.
                 self.metrics.record_if_due(self.tick_count)
+                # The one tick that can say so: the next iteration stops at the check above, and a
+                # caller stops asking once `collapsed` reads true (`CatchUp.owed`).
+                if self.collapsed:
+                    self.metrics.note_collapse(self.tick_count)
             if self._growth is not None and grow_if_crowded(self._store, self._growth):
                 self._extend_previous_snapshot()
         self.current_positions, self.current_row_ids = self._snapshot()

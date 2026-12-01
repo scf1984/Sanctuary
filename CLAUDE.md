@@ -1793,6 +1793,11 @@ by" hunger and no animal stands still merely because the drive that won has no m
     world's live rate, and a daughter that died within its generation would then stop reading as a
     loss. So the recorder keeps the tick each species was found extinct beside the window
     (`MetricHistory.extinct_at`), counting a gestating young as a member as collapse does.
+    **A collapse is noted at the tick it happens** (#336). The recorder looks only on its cadence,
+    and a collapsed world is never advanced again, so a world that died between samples was never
+    seen to die, and its goal stayed open over an empty map. The loop now tells the recorder in
+    that tick (`MetricRecorder.note_collapse`), without a sample, so samples stay on the cadence
+    the due tick and the income window read off.
   - **A scenario is not a rule.** The same seed runs the same world with or without one, so it is
     not in the config and not fingerprinted. The founding (`world.json`) records it, so a restart
     plays the same goal, and a world founded before scenarios reads as a sandbox.
