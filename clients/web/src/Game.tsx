@@ -15,6 +15,7 @@ import { dotTints, SPECIES_MODE } from "./map/colours";
 import { fenceRequest } from "./map/fence";
 import { MapRenderer } from "./map/renderer";
 import { positions, type Positions } from "./world/frames";
+import { hotkeyFor } from "./world/hotkeys";
 import { newSplits, speciesLabel, speciesSeries } from "./world/lineage";
 import { currentHint, markDone, readSeen, writeSeen, type HintId, type Seen } from "./world/onboarding";
 import { speeds } from "./world/pace";
@@ -400,18 +401,19 @@ export function Game({ world }: { world: WorldInfo }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // Typing a species' name is not a command.
-      if (event.target instanceof HTMLInputElement) return;
-      if (event.key === "Escape") cancel();
-      if (event.key === "f") setTool((t) => (t === "fence" ? "look" : "fence"));
-      if (event.key === " " && !(event.target instanceof HTMLButtonElement)) {
+      const target =
+        event.target instanceof HTMLInputElement ? "input" : event.target instanceof HTMLButtonElement ? "button" : "other";
+      const hotkey = hotkeyFor(event.key, target, briefing);
+      if (hotkey === "cancel") cancel();
+      if (hotkey === "fence") setTool((t) => (t === "fence" ? "look" : "fence"));
+      if (hotkey === "pause") {
         event.preventDefault();
         togglePause();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancel, togglePause]);
+  }, [cancel, togglePause, briefing]);
 
   // -- pointer -----------------------------------------------------------------------------------
 
