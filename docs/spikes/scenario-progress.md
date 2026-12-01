@@ -81,3 +81,36 @@ A reading of the pen against everyone else would be smooth, and would need the s
 (#169) that the split check deliberately does not read, so that terrain can isolate as well as
 fences (#16). That is a different decision from decision 3, and it is recorded on #317 rather than
 made here.
+
+## 3. Time to the first split as a tester plays it, re-measured for #292
+
+Measured on master at `e71b87b` (after #329's soil spreading and #331) with
+[`split_timing.py`](split_timing.py), before #292's playtest round. The pen is raised the way the
+#292 pilot raised it, not at tick 1,500 as above:
+
+- the demo world, 200 founders, the `first-split` scenario;
+- at tick 28 a pen the pilot's size (35×30 world units), placed over the densest such rectangle of
+  born animals, as a tester drawing around the herd would. The pilot's fixed corners held 36
+  animals on seed 7 but 5 on seed 1;
+- seeds 1–10, each with soil spreading at the demo world's 0.1 and off (the world before #329);
+- each run stops when the goal is met or lost, or at 40,000 ticks (about 11 hours live).
+
+| | met | first split, live hours (sorted) | median |
+|---|---|---|---|
+| soil spreading 0.1 (master) | 10 of 10 | 0.6, 1.8, 2.5, 3.0, 3.3, 3.3, 3.7, 3.7, 4.0, 4.3 | 3.3 h |
+| spreading off | 9 of 10, one still open at 11 h | 0.6, 1.4, 1.5, 2.8, 4.1, 4.2, 5.2, 7.6, 8.5 | 4.1 h |
+
+No run lost the goal. Spreading made the split sooner and more reliable, even though a surviving
+pen now grows to about 1,000–1,500 animals, against 300–600 without it.
+
+**A pen raised in the first minutes can die out.** At tick 28 the founders are still dying off:
+200 fall to about 55 by tick 400. In seeds 2, 4 and 8 the pen started with 28–33 born animals and
+was empty by tick 1,468–2,068, 25–35 minutes live. This was identical with spreading on and off,
+because soil does not yet limit growth that early. In all three the goal was met anyway, by a split
+elsewhere, in seed 4 as early as tick 2,040. #317 counts a split by terrain on purpose, so the goal panel says "done"
+while the player's pen is empty.
+
+The owner chose to leave this for the playtest to show (#292, option A): the round records when
+each tester raises their first fence and whether that pen survives. Telling players to wait in the
+briefing, founding the scenario from a settled world (#101), and counting only a split from the
+pen were the alternatives, with their costs on #292.
