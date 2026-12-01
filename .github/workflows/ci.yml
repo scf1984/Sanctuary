@@ -122,9 +122,9 @@ jobs:
       # python_version), so running them once on the floor is the configured behaviour rather than
       # an arbitrary choice of leg.
       - run: ruff check .
-      # api/ too: it is the contract every client is written against (#35), so a type error in it
-      # is a broken promise to code this repository cannot see.
-      - run: mypy core api scheduler service
+      # What it checks is `[tool.mypy] files` in pyproject.toml, which is held equal to the packages
+      # coverage measures (#337), so a new package is type-checked without editing this line.
+      - run: mypy
 
   client:
     name: game client (type-check, test, build)

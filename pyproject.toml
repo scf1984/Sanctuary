@@ -60,6 +60,10 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.12"
+# Every package coverage measures, so CI runs a bare `mypy` and a package added to one list but not
+# the other fails tests/test_workflows.py. The targets used to be named in ci.yml, and the packages
+# that came after them went unchecked (#337).
+files = ["core", "metrics", "persistence", "worlds", "api", "scheduler", "service", "clients"]
 ignore_missing_imports = true
 
 # Coverage measures every package with logic in it, the whole scope the per-module threshold applies
