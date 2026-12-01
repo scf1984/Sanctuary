@@ -447,7 +447,7 @@ class _Handler(BaseHTTPRequestHandler):
         return True
 
     def _refuse(self, reason: str) -> bool:
-        self._unread(403, "PermissionError", reason)
+        self._reject(403, "PermissionError", reason)
         return False
 
     def _serve_client(self) -> None:
@@ -478,7 +478,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         call = _WRITES.get(self.path)
         if call is None and self.path != "/pace":
-            self._unread(404, "LookupError", f"no such route: {self.path}")
+            self._reject(404, "LookupError", f"no such route: {self.path}")
             return
         body = self._body()
         if body is None:
@@ -494,7 +494,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._answer(lambda: call(self.service.session, request))
 
     def _body(self) -> Optional[bytes]:
-        """The request's body, or None once it has been refused unread.
+        """The request's body, or None once it has been refused.
 
         JSON is required because it is what a browser will not send to another site without
         asking it first, and this server never says yes. A length is required, and must be
@@ -502,24 +502,44 @@ class _Handler(BaseHTTPRequestHandler):
         `_LARGEST_REQUEST_BYTES` is refused before anything is read.
         """
         if self.headers.get_content_type() != "application/json":
-            self._unread(415, "ValueError", "a request is application/json")
+            self._reject(415, "ValueError", "a request is application/json")
             return None
         length = self.headers.get("Content-Length")
         if length is None:
-            self._unread(411, "ValueError", "a request says its Content-Length")
+            self._reject(411, "ValueError", "a request says its Content-Length")
             return None
         if not (length.isascii() and length.isdigit()):
-            self._unread(400, "ValueError", f"not a length: {length!r}")
+            self._reject(400, "ValueError", f"not a length: {length!r}")
             return None
         if int(length) > _LARGEST_REQUEST_BYTES:
-            self._unread(413, "ValueError", f"a request of {length} bytes is too large")
+            self._reject(413, "ValueError", f"a request of {length} bytes is too large")
             return None
         return self.rfile.read(int(length))
 
-    def _unread(self, code: int, kind: str, message: str) -> None:
-        """Answer with an error, leaving the body unread, and close. Kept open, the connection's
-        next request would be read from the middle of this one's body."""
-        self.close_connection = True
+    def _readable_length(self) -> Optional[int]:
+        """This request's body length, if the body may be read: declared in digits, and within
+        `_LARGEST_REQUEST_BYTES`. None if the length is missing, malformed or too large."""
+        length = self.headers.get("Content-Length")
+        if length is None or not (length.isascii() and length.isdigit()):
+            return None
+        return int(length) if int(length) <= _LARGEST_REQUEST_BYTES else None
+
+    def _reject(self, code: int, kind: str, message: str) -> None:
+        """Answer with an error before the request has been read, reading its body first if it
+        may be read (#351).
+
+        Closing a socket with a body still unread resets the connection, and the reset can reach
+        the client before the answer does, so it learns only that something went wrong. A body
+        within the limit costs no more to read than an accepted request's, and once it is read the
+        connection goes on to the next request. A body that cannot be read, because its length is
+        missing, malformed or too large, is left unread and the connection closed: kept open, its
+        next request would be read from the middle of this one's body.
+        """
+        length = self._readable_length()
+        if length is None:
+            self.close_connection = True
+        else:
+            self.rfile.read(length)
         self._error(code, kind, message)
 
     def _set_pace(self, request: object) -> api.Pace:
