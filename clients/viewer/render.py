@@ -238,7 +238,8 @@ def casing_color() -> tuple[int, int, int]:
     See `_CASING_COLOR`: no single fill clears 3:1 against this view's whole terrain range, which
     is why the mark is two-toned rather than one.
     """
-    return tuple(int(channel) for channel in _CASING_COLOR)
+    red, green, blue = (int(channel) for channel in _CASING_COLOR)
+    return red, green, blue
 
 
 def species_colors(species_id: np.ndarray) -> np.ndarray:

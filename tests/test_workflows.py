@@ -14,6 +14,7 @@ Known limit, recorded on #134: this runs inside the suite, so it protects the au
 push, not a branch whose workflow is so broken that the suite never runs.
 """
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,11 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
+PYPROJECT = WORKFLOWS.parent.parent / "pyproject.toml"
 
 # Every gate in ci.yml. Adding or renaming a job means editing this set. That is the point: a job
 # that disappears without anyone editing this line is the failure #134 is about.
-CI_JOBS = {"test", "version-floor", "coverage", "lint"}
+CI_JOBS = {"test", "version-floor", "coverage", "lint", "client"}
 
 
 class DuplicateKeyError(ValueError):
@@ -81,3 +83,18 @@ def test_a_swallowed_job_header_is_caught():
 
     with pytest.raises(DuplicateKeyError, match="duplicate key"):
         load(broken)
+
+
+def test_ci_type_checks_every_package_coverage_measures():
+    """#337: CI named its mypy targets on the command line, so `metrics`, `persistence`, `worlds`
+    and the viewer arrived after the gate was set and were never checked, and 5 errors collected
+    there. The targets now live in `[tool.mypy] files`, and coverage's `source` is the repository's
+    one list of packages with logic in them, so the two are held equal: a package added to one and
+    not the other fails here."""
+    config = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]
+    assert set(config["mypy"]["files"]) == set(config["coverage"]["run"]["source"])
+
+    # And CI reads that list rather than naming its own, which is how the two drifted.
+    steps = load(CI.read_text(encoding="utf-8"))["jobs"]["lint"]["steps"]
+    mypy_runs = [step["run"] for step in steps if step.get("run", "").startswith("mypy")]
+    assert mypy_runs == ["mypy"]

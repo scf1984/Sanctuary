@@ -123,7 +123,7 @@ def _draw_charts(screen, font, samples, gene, gene_names) -> None:
         screen.blit(font.render(detail, True, _PANEL_TEXT), (width + 16, y + 14))
 
 
-def _cull(session: api.Session, entity_id: int) -> str:
+def _cull(session: api.Session | api.RemoteSession, entity_id: int) -> str:
     """Queue a cull of the selected animal's species, and say what will be attempted.
 
     Only *queued* — it lands at the next tick boundary and may be refused there (§2.7's rule, or an
@@ -168,7 +168,7 @@ def _drag_to_world(info: api.WorldInfo, start, end) -> tuple[float, float, float
     return float(xs[0]), float(ys[0]), float(xs[1]), float(ys[1])
 
 
-def _export(session: api.Session, slot: str, tick: int) -> str:
+def _export(session: api.Session | api.RemoteSession, slot: str, tick: int) -> str:
     """Write the recorded history beside the working directory, and say where it went.
 
     Returns the message rather than printing it: the status line is the only place a viewer can
@@ -182,7 +182,7 @@ def _export(session: api.Session, slot: str, tick: int) -> str:
     return f"wrote {csv_path} (+ .json)"
 
 
-def _save(session: api.Session, slot: str) -> str:
+def _save(session: api.Session | api.RemoteSession, slot: str) -> str:
     """Write the world to its slot, and say where it went, or why not: a served world saves its
     own snapshot and refuses to be saved by a client."""
     try:
@@ -204,7 +204,7 @@ def _watch(session: api.RemoteSession, moved: threading.Event) -> None:
         moved.set()
 
 
-def _restore(session: api.Session, slot: str) -> str:
+def _restore(session: api.Session | api.RemoteSession, slot: str) -> str:
     """Load the slot into the running world, or say why not.
 
     A refusal is reported rather than raised because refusing a load is a normal outcome — a
