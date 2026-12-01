@@ -2017,7 +2017,10 @@ wrapping work. If it is not, no amount of service code will save it.
   name other than `--host`, such as from a phone on the LAN to a service bound to loopback.
   Bounds come with it: a 64 KB body, read only after its length is checked; a 30-second socket
   timeout; at most 16 streams; and 32 unread events per stream, after which the oldest is dropped,
-  since each carries the whole status.
+  since each carries the whole status. **A refusal reads a body within that limit before it
+  answers** (#351). Closing a socket with a body unread resets the connection, and the reset can
+  beat the refusal to the client. Only a body whose length is missing, malformed or too large is
+  left unread, and its connection closed.
 - **A state directory holds the founding, the timeline and the snapshot.** The founding
   (`world.json`: the world's name, seed, founders, scenario and anchor) is written once and never
   changes, so it cannot disagree with a newer snapshot. The timeline (`timeline.json`) holds every rate change

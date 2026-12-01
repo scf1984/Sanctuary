@@ -660,10 +660,48 @@ class TestARequestIsBounded:
 
         assert status == 400
 
-    def test_a_body_with_no_length_is_refused(self, served):
+    def test_a_request_with_no_length_is_refused(self, served):
+        """Sent with no body: without a length, HTTP reads any bytes after the headers as the next
+        request, and closing on them unread resets the connection, so the 411 could be lost to the
+        reset (#351). A body whose length is unknown is refused unread by design."""
         _service, _session, remote, _clock = served
 
-        assert ask(remote._url, "POST", "/request", JSON, CULL, length=False)[0] == 411
+        assert ask(remote._url, "POST", "/request", JSON, length=False)[0] == 411
+
+    @pytest.mark.parametrize(
+        "headers, code",
+        [({"Content-Type": "text/plain"}, 415), ({**JSON, "Origin": ELSEWHERE}, 403)],
+    )
+    def test_a_refusal_reads_the_body_and_the_connection_goes_on(self, served, headers, code):
+        """#351: closing a socket with a body still unread resets the connection, and the reset
+        could reach the client before the refusal did. A body small enough to accept is read, so
+        the refusal arrives whole, and the same connection answers the next request."""
+        import socket
+        from urllib.parse import urlsplit
+
+        _service, _session, remote, _clock = served
+        address = urlsplit(remote._url)
+        body = b" " * 8_000 + CULL
+        refused = (
+            f"POST /request HTTP/1.1\r\nHost: {address.netloc}\r\nContent-Length: {len(body)}\r\n"
+            + "".join(f"{name}: {value}\r\n" for name, value in headers.items())
+            + "\r\n"
+        ).encode() + body
+        then = f"GET /status HTTP/1.1\r\nHost: {address.netloc}\r\n\r\n".encode()
+
+        with socket.create_connection((address.hostname, address.port), timeout=5) as raw:
+            reader = raw.makefile("rb")
+            answers = []
+            for request in (refused, then):
+                raw.sendall(request)
+                answers.append(int(reader.readline().split()[1]))
+                length = 0
+                while (line := reader.readline()) not in (b"\r\n", b""):
+                    if line.lower().startswith(b"content-length:"):
+                        length = int(line.split(b":")[1])
+                reader.read(length)
+
+        assert answers == [code, 200]
 
     def test_a_silent_connection_is_closed(self, served, monkeypatch):
         """A client that opens a connection and says nothing, or starts a request and stops, does
