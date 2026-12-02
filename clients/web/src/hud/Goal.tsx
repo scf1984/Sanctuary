@@ -1,6 +1,8 @@
 // The scenario's goal and its briefing (#317). Both draw what the service hands over: the words are
 // the scenario's own (worlds/scenarios.py) and where the goal stands is metrics.goals' reading.
 
+import { useEffect, useRef } from "react";
+
 import type { ScenarioReport, SpeciesReport } from "../api/values";
 import { goalStatus, progressShare } from "../world/goal";
 
@@ -40,24 +42,33 @@ export function GoalPanel(props: {
   );
 }
 
-/** `first` is the briefing opening by itself, before the game; otherwise the player asked to read it again. */
+/** `first` is the briefing opening by itself, before the game; otherwise the player asked to read it again.
+ *
+ * A native modal dialog (#347): showModal() makes everything behind it inert, keeps Tab inside it,
+ * closes it on Escape, and hands focus back to whatever held it before. Both ways out (the button
+ * and Escape) go through the dialog's own close, so `onClose` has one caller and focus always
+ * returns. */
 export function Briefing(props: { scenario: ScenarioReport; first: boolean; onClose: () => void }) {
   const { scenario } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    // Guarded because StrictMode mounts twice in development, and closing in a cleanup would end
+    // the briefing it is about to show again.
+    if (dialog.current !== null && !dialog.current.open) dialog.current.showModal();
+  }, []);
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="briefing-title">
-      <div className="briefing">
-        <h1 id="briefing-title">{scenario.title}</h1>
-        <p className="goal-text">{scenario.goal_text}</p>
-        {scenario.briefing.map((paragraph) => (
-          <p key={paragraph}>{paragraph}</p>
-        ))}
-        <div className="actions">
-          <button className="primary" onClick={props.onClose} autoFocus>
-            {props.first ? "Start" : "Back to the world"}
-          </button>
-        </div>
+    <dialog ref={dialog} className="briefing" aria-labelledby="briefing-title" onClose={props.onClose}>
+      <h1 id="briefing-title">{scenario.title}</h1>
+      <p className="goal-text">{scenario.goal_text}</p>
+      {scenario.briefing.map((paragraph) => (
+        <p key={paragraph}>{paragraph}</p>
+      ))}
+      <div className="actions">
+        <button className="primary" onClick={() => dialog.current?.close()}>
+          {props.first ? "Start" : "Back to the world"}
+        </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
