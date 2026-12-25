@@ -21,6 +21,12 @@ founded, so later runs on the same `--state` need only that flag. Asking an exis
 a different scenario is refused. `python -m service --help` lists the scenarios and the other
 founding flags, such as `--seed`.
 
+## Look around
+
+**Explore** opens the population charts, trait histograms, the species map and one animal. Click an
+animal to follow it. **Ground**, bottom left, tints the map by grass, meat, soil, moisture or growth
+potential. A cross marks where an animal just died.
+
 ## Record a playtest
 
 At the end of a session, with the service still running, from the repository root:

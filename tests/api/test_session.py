@@ -545,3 +545,93 @@ class TestATickThatRaisesStopsTheWorld:
 
         assert session.frame().ids.shape == (session.status().living,)
         assert session.quote(CullRequest(species_id=0, count=2)).cost > 0
+
+
+class TestTraits:
+    """#157, #369: what a population's bodies look like, not only how many there are."""
+
+    def test_every_living_animal_is_counted_once_in_every_trait(self):
+        session = session_on()
+        session.advance(30)
+        report = session.traits()
+
+        assert report.tick == 30
+        assert [trait.name for trait in report.traits] == list(session.describe().gene_names)
+        for trait in report.traits:
+            assert sum(map(sum, trait.counts)) == session.status().living
+
+    def test_the_mean_is_the_one_the_history_records(self):
+        """The client compares the two, so they must be one quantity."""
+        session = session_on()
+        session.advance(20)
+        sample = session.history()[-1]
+
+        assert sample.tick == 20
+        assert [t.mean for t in session.traits().traits] == pytest.approx(
+            sample.expressed_mean, rel=1e-4
+        )
+
+    def test_the_bins_place_each_species_on_one_shared_axis(self):
+        session = session_on()
+        world = session._world
+        rows = np.flatnonzero(world.store.alive & (world.store.age >= 0))
+        daughter = world.species.derive(0)
+        world.store.species_id[rows[:10]] = daughter
+        speed = session.describe().gene_names.index("speed")
+        values = world.genetics.heritable_at(rows)[:, speed].astype(np.float64)
+
+        report = session.traits()
+        trait = report.traits[speed]
+
+        assert report.species == (0, daughter)
+        for row, mine in zip(trait.counts, (values[10:], values[:10])):
+            expected, _ = np.histogram(mine, bins=len(row), range=(trait.low, trait.high))
+            assert list(row) == expected.tolist()
+
+    def test_an_empty_world_has_no_distributions(self):
+        session = session_on(founders=3)
+        session._world.store.release(session.frame().ids.to_numpy())
+
+        assert session.traits().traits == ()
+        assert session.clusters().x.shape == (0,)
+
+
+class TestClusters:
+    """#369: the space species split in."""
+
+    def test_it_lines_up_with_the_frame(self):
+        session = session_on()
+        view, frame = session.clusters(), session.frame()
+
+        assert np.array_equal(view.ids.to_numpy(), frame.ids.to_numpy())
+        assert np.array_equal(view.species.to_numpy(), frame.species.to_numpy())
+        assert 0.0 < view.shown <= 1.0
+
+    def test_two_populations_apart_in_scent_are_apart_in_the_picture_by_as_much(self):
+        """Distances are the split check's own, so a gap can be read against `split_gap`."""
+        session = session_on(founders=60)
+        world = session._world
+        rows = np.flatnonzero(world.store.alive)
+        columns = world.speciation.columns
+        world.store.genes[np.ix_(rows[:30], columns)] = 0.0
+        world.store.genes[np.ix_(rows[30:], columns)] = 1.0
+        mutability = world.genetics.expression.mutability_index
+        world.store.genes[rows, mutability] = 0.1
+
+        view = session.clusters()
+        x, group = view.x.to_numpy(), view.group.to_numpy()
+
+        # Eight genes, each 1.0 apart, in steps of 0.1.
+        assert abs(x[0] - x[-1]) == pytest.approx(8**0.5 / 0.1, rel=1e-3)
+        assert len(set(group[:30])) == 1 and set(group[:30]) != set(group[30:])
+        assert view.shown == pytest.approx(1.0)
+
+    def test_looking_changes_nothing(self):
+        looked, alone = session_on(), session_on()
+        for _ in range(3):
+            looked.advance(10)
+            looked.traits()
+            looked.clusters()
+        alone.advance(30)
+
+        assert np.array_equal(looked.frame().x.to_numpy(), alone.frame().x.to_numpy())

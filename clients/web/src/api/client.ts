@@ -3,6 +3,7 @@
 
 import type {
   BarrierView,
+  ClusterView,
   ConditionView,
   EntityReport,
   FieldView,
@@ -19,6 +20,7 @@ import type {
   SpeciesReport,
   Status,
   TerrainView,
+  TraitsReport,
   WorldInfo,
 } from "./values";
 import { expectType } from "./wire";
@@ -62,6 +64,12 @@ export async function species(): Promise<readonly SpeciesReport[]> {
   if (!Array.isArray(reports)) throw new TypeError("expected a list of SpeciesReports");
   return reports.map((report) => expectType(report, "SpeciesReport"));
 }
+
+/** Every trait's histogram over the living, by species (#157). */
+export const traits = async (): Promise<TraitsReport> => expectType(await call("/traits"), "TraitsReport");
+
+/** Every living animal in the scent space species split in, flattened to two directions (#369). */
+export const clusters = async (): Promise<ClusterView> => expectType(await call("/clusters"), "ClusterView");
 
 /** The scenario this world plays and where its goal stands, or null for a sandbox (#317). */
 export async function scenario(): Promise<ScenarioReport | null> {

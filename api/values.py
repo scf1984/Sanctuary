@@ -30,6 +30,7 @@ from scheduler.catchup import Progress
 
 __all__ = [
     "BarrierView",
+    "ClusterView",
     "Column",
     "ConditionView",
     "CullRequest",
@@ -52,6 +53,8 @@ __all__ = [
     "SpeciesReport",
     "Status",
     "TerrainView",
+    "TraitDistribution",
+    "TraitsReport",
     "WorldInfo",
 ]
 
@@ -377,6 +380,69 @@ class ScenarioReport:
     due_tick: Optional[int]
     resolved_tick: Optional[int]
     reason: Optional[str]
+
+
+@dataclass(frozen=True)
+class TraitDistribution:
+    """How one expressed trait is spread over the living (#157), reduced core-side (§4).
+
+    name: the gene's, as in `WorldInfo.gene_names`. What it means to a player is the client's to say:
+        the registry's own description is written for whoever changes the physics.
+    low, high: the outer edges of the bins, in the trait's own expressed unit. They span every
+        living animal, not one species, so two species' counts share an axis.
+    counts: animals per bin, one row per species in `TraitsReport.species`' order. The bins are
+        equal in width and run from `low` to `high`.
+    mean: the pooled mean. Read through the heritable phenotype, as `Sample.expressed_mean` is
+        (#239), so the two can be compared and a population growing old does not read as one
+        evolving.
+    """
+
+    name: str
+    low: float
+    high: float
+    mean: float
+    counts: tuple[tuple[int, ...], ...]
+
+
+@dataclass(frozen=True)
+class TraitsReport:
+    """Every trait's distribution at one tick.
+
+    species: the ids of the species with a living member, ascending.
+    traits: in vocabulary order. Empty when nothing is alive.
+    """
+
+    tick: int
+    species: tuple[int, ...]
+    traits: tuple[TraitDistribution, ...]
+
+
+@dataclass(frozen=True)
+class ClusterView:
+    """Every living animal's scent signature, flattened to the two directions it varies most in.
+
+    The signature is what genetic distance reads (§2.5, #16), so this is the space species split
+    in. A flattening shortens distances and never lengthens them: two groups apart here are apart,
+    while two that overlap here may still be apart in the directions left out.
+
+    ids, species: as in `Frame`, in the same order at the same tick.
+    x, y: `<f4`, in mutation steps from the living mean, a step being the living animals' mean
+        expressed mutability.
+    group: `|b1`. Which of the two groups the split check would propose for its species now. They
+        are a proposal and not a finding: even a well-mixed species is halved.
+    shown: the share of the signatures' variance the two directions keep, in [0, 1].
+    split_gap: mutation steps. How far apart two groups' centres must be for the check to split
+        them.
+    """
+
+    tick: int
+    ids: Column
+    species: Column
+    x: Column
+    y: Column
+    group: Column
+    shown: float
+    split_gap: float
 
 
 @dataclass(frozen=True)

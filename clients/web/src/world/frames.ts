@@ -86,3 +86,15 @@ export function blend(previous: Positions | null, next: Positions, t: number): {
   blendInto(pair(previous, next), t, x, y);
   return { x, y };
 }
+
+/** Where each animal of `previous` that is gone from `next` was last seen: ids are never reused, so
+ * gone is dead. A world restored to an earlier tick did not kill anyone. */
+export function died(previous: Positions, next: Positions): (readonly [number, number])[] {
+  if (next.tick <= previous.tick) return [];
+  const alive = new Set(next.ids);
+  const places: (readonly [number, number])[] = [];
+  for (let i = 0; i < previous.ids.length; i++) {
+    if (!alive.has(previous.ids[i] as number)) places.push([previous.x[i] as number, previous.y[i] as number]);
+  }
+  return places;
+}

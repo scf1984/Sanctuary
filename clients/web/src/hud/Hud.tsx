@@ -8,6 +8,7 @@ import type { Tool } from "../Game";
 import type { HintId } from "../world/onboarding";
 import { GoalPanel, Hint, HINT_TEXT } from "./Goal";
 import { SPECIES_MODE } from "../map/colours";
+import { LAYERS } from "../map/layers";
 import { CONDITION_RAMP, FENCE, hex } from "../map/palette";
 import { simTime } from "../world/clock";
 import { paceLabel } from "../world/pace";
@@ -40,6 +41,13 @@ interface Props {
   tool: Tool;
   onTool: (tool: Tool) => void;
   onFit: () => void;
+  exploring: boolean;
+  onExplore: () => void;
+  /** The field the ground is tinted by, or null for bare terrain. */
+  layer: string | null;
+  onLayer: (layer: string | null) => void;
+  showDeaths: boolean;
+  onShowDeaths: (show: boolean) => void;
   draft: FenceRequest | null;
   pending: FenceRequest | null;
   quote: Quote | null;
@@ -121,7 +129,7 @@ export function Hud(props: Props) {
       <aside className="tools">
         {props.scenario !== null && <GoalPanel scenario={props.scenario} species={props.species} onBriefing={props.onBriefing} />}
         <div className="group">
-          <button className={props.tool === "look" ? "active" : ""} onClick={() => props.onTool("look")} title="drag to pan, scroll to zoom">
+          <button className={props.tool === "look" ? "active" : ""} onClick={() => props.onTool("look")} title="drag to pan, scroll to zoom, click an animal to follow it">
             Look
           </button>
           <button className={props.tool === "fence" ? "active" : ""} onClick={() => props.onTool("fence")} title="drag a box to fence it in (F)">
@@ -129,6 +137,9 @@ export function Hud(props: Props) {
           </button>
           <button onClick={props.onFit} title="show the whole world">
             Fit
+          </button>
+          <button className={props.exploring ? "active" : ""} onClick={props.onExplore} title="population, traits, species map and one animal">
+            Explore
           </button>
         </div>
         {props.hint === "fence" && bubble(props, "fence")}
@@ -172,6 +183,28 @@ export function Hud(props: Props) {
             <p className="help">Colour shows {CONDITION_HELP[props.mode] ?? props.mode}.</p>
           </>
         )}
+        <label className="ground">
+          Ground
+          <select value={props.layer ?? ""} onChange={(event) => props.onLayer(event.target.value === "" ? null : event.target.value)}>
+            <option value="">Terrain</option>
+            {world.field_layers.map((layer) => (
+              <option key={layer} value={layer}>
+                {LAYERS[layer]?.label ?? layer}
+              </option>
+            ))}
+          </select>
+        </label>
+        {props.layer !== null && LAYERS[props.layer] !== undefined && (
+          <p className="help">
+            <span className="swatch" style={{ background: hex(LAYERS[props.layer]!.color), height: 10 }} /> {LAYERS[props.layer]!.help}
+          </p>
+        )}
+        <label className="ground">
+          <input type="checkbox" checked={props.showDeaths} onChange={(event) => props.onShowDeaths(event.target.checked)} />
+          <span>
+            <span className="cross-mark">✕</span> an animal just died here
+          </span>
+        </label>
         <p className="help">
           <span className="swatch" style={{ background: hex(FENCE) }} /> fence
         </p>

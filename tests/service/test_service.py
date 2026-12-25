@@ -131,7 +131,7 @@ class TestTheProtocol:
         for value in (
             remote.status(), info, remote.terrain(), remote.frame(), remote.barriers(),
             remote.history(), remote.inspect(some_id), remote.inspect(-1), remote.ledger(),
-            remote.pace(), remote.species(),
+            remote.pace(), remote.species(), remote.traits(), remote.clusters(),
             *(remote.condition(m) for m in info.conditions),
             *(remote.field(f) for f in info.field_layers),
         ):

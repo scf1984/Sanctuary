@@ -79,8 +79,10 @@ def typescript_type(hint: Any) -> str:
 
 
 def _bracketed(spelling: str) -> str:
-    """`a | b` as an array element needs parentheses, or `[]` binds to `b` alone."""
-    return f"({spelling})" if " | " in spelling else spelling
+    """An element that needs parentheses inside an array: in `a | b` the `[]` would bind to `b`
+    alone, and in `readonly a[]` a second `readonly` would have two arrays to choose from."""
+    compound = " | " in spelling or spelling.startswith("readonly ")
+    return f"({spelling})" if compound else spelling
 
 
 def _interface(cls: type) -> str:
