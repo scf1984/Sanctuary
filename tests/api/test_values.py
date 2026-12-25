@@ -126,6 +126,8 @@ class TestEverythingReturnedIsPlain:
             "inspect_missing": session.inspect(-1),
             "ledger": session.ledger(),
             "species": session.species(),
+            "traits": session.traits(),
+            "clusters": session.clusters(),
             "scenario_sandbox": session.scenario(),
             "scenario": playing.scenario(),
             "name": session.name(SpeciesNameRequest(species_id=0, name="Grazers")),
@@ -152,7 +154,7 @@ class TestEverythingReturnedIsPlain:
         """A method added to `Session` without being walked is a method whose return nobody
         checked. Control and write calls are exercised by the session tests instead."""
         walked = {"status", "describe", "terrain", "frame", "barriers", "history", "inspect",
-                  "ledger", "species", "scenario", "name", "quote", "condition", "field"}
+                  "ledger", "species", "traits", "clusters", "scenario", "name", "quote", "condition", "field"}
         control_and_write = {"advance", "save", "load", "request"}
         public = {name for name in vars(api.Session) if not name.startswith("_")}
 

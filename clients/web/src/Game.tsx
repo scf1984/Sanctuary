@@ -5,8 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as client from "./api/client";
-import type { FenceRequest, Ledger, Pace, Progress, Quote, ScenarioReport, SpeciesReport, Status, WorldInfo } from "./api/values";
+import type { ClusterView, FenceRequest, Ledger, Pace, Progress, Quote, Sample, ScenarioReport, SpeciesReport, Status, TraitsReport, WorldInfo } from "./api/values";
 import { decodeColumn } from "./api/wire";
+import { Explore, type Followed, type Tab } from "./hud/Explore";
 import { Briefing, Hint, HINT_TEXT } from "./hud/Goal";
 import { Hud, type Notice } from "./hud/Hud";
 import { SpeciesPanel } from "./hud/Species";
@@ -32,9 +33,12 @@ const QUOTE_DELAY = 120;
 /** Milliseconds between re-reading the history for the species sparklines. A sample lands every
  * twenty ticks in the demo world, and the history is the largest read there is. */
 const HISTORY_INTERVAL = 5000;
+/** Milliseconds between re-reading what changes over generations or by the cell: histograms, the
+ * species map and the ground's tint. Once a tick would only cost the world time. */
+const EXPLORE_INTERVAL = 2000;
 
 type Gesture =
-  | { kind: "pan"; x: number; y: number }
+  | { kind: "pan"; from: [number, number]; x: number; y: number; moved: boolean }
   | { kind: "fence"; from: [number, number]; x: number; y: number; moved: boolean };
 
 export function Game({ world }: { world: WorldInfo }) {
@@ -59,6 +63,14 @@ export function Game({ world }: { world: WorldInfo }) {
   const [species, setSpecies] = useState<readonly SpeciesReport[]>([]);
   const [series, setSeries] = useState<ReadonlyMap<number, readonly number[]>>(new Map());
   const [selected, setSelected] = useState<number | null>(null);
+  const [samples, setSamples] = useState<readonly Sample[]>([]);
+  /** The Explore panel's open tab, or null while it is closed (#369). */
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [traits, setTraits] = useState<TraitsReport | null>(null);
+  const [clusters, setClusters] = useState<ClusterView | null>(null);
+  const [followed, setFollowed] = useState<Followed | null>(null);
+  const [layer, setLayer] = useState<string | null>(null);
+  const [showDeaths, setShowDeaths] = useState(true);
   /** Species ids this page has already shown, so a split is announced once. Null until the first
    * read, which announces nothing: those splits happened before the player arrived, and the list
    * shows them, each unnamed daughter marked to be named. */
@@ -213,6 +225,7 @@ export function Game({ world }: { world: WorldInfo }) {
       attempt("the history", async () => {
         historyRead.current = performance.now();
         const samples = await client.history();
+        setSamples(samples);
         const count = samples.reduce((widest, sample) => Math.max(widest, sample.species_living.length), 0);
         setSeries(new Map(Array.from({ length: count }, (_, id) => [id, speciesSeries(samples, id)])));
       }),
@@ -376,6 +389,61 @@ export function Game({ world }: { world: WorldInfo }) {
     paint();
   }, [selected, paint]);
 
+  // -- exploring (#369) ----------------------------------------------------------------------------
+
+  const tick = status?.tick ?? null;
+  /** When each paced read last ran, by what it read, so a new tab or layer is read at once. */
+  const readAt = useRef<Record<string, number>>({});
+  const paced = useCallback((what: string) => {
+    const now = performance.now();
+    if (now - (readAt.current[what] ?? -Infinity) < EXPLORE_INTERVAL) return false;
+    readAt.current[what] = now;
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (tab === "traits" && paced("traits")) void attempt("the traits", async () => setTraits(await client.traits()));
+    if (tab === "clusters" && paced("clusters")) void attempt("the species map", async () => setClusters(await client.clusters()));
+  }, [tab, tick, paced, attempt]);
+
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
+  useEffect(() => {
+    if (layer === null) {
+      renderer.current?.setLayer(null);
+      return;
+    }
+    if (!paced(`layer ${layer}`)) return;
+    void attempt("the ground", async () => {
+      const view = await client.field(layer);
+      // The player may have chosen another layer while this one was on its way.
+      if (layerRef.current === layer) renderer.current?.setLayer(view);
+    });
+  }, [layer, tick, paced, attempt]);
+
+  useEffect(() => {
+    if (renderer.current !== null) renderer.current.showDeaths = showDeaths;
+  }, [showDeaths]);
+
+  const follow = useCallback((id: number) => {
+    setFollowed({ id, report: null });
+    setTab("animal");
+  }, []);
+
+  const followedId = followed?.id ?? null;
+  const following = followed !== null && followed.report !== "dead";
+  useEffect(() => {
+    renderer.current?.follow(following && tab !== null ? followedId : null);
+  }, [followedId, following, tab]);
+
+  useEffect(() => {
+    if (tab !== "animal" || followedId === null || !following) return;
+    void attempt("the animal", async () => {
+      const report = await client.inspect(followedId);
+      setFollowed((current) => (current?.id === followedId ? { id: followedId, report: report ?? "dead" } : current));
+    });
+  }, [tab, followedId, following, tick, attempt]);
+
   // -- pricing -----------------------------------------------------------------------------------
 
   const priced = pending ?? draft;
@@ -468,7 +536,7 @@ export function Game({ world }: { world: WorldInfo }) {
     gesture.current =
       tool === "fence" && event.button === 0
         ? { kind: "fence", from: toWorld(map.camera, x, y), x, y, moved: false }
-        : { kind: "pan", x, y };
+        : { kind: "pan", from: [x, y], x, y, moved: false };
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -477,8 +545,9 @@ export function Game({ world }: { world: WorldInfo }) {
     if (map === null || current === null) return;
     const [x, y] = local(event);
     if (current.kind === "pan") {
+      if (!current.moved && Math.hypot(x - current.from[0], y - current.from[1]) < DRAG_THRESHOLD) return;
       map.setCamera(pan(map.camera, x - current.x, y - current.y));
-      gesture.current = { kind: "pan", x, y };
+      gesture.current = { ...current, x, y, moved: true };
       return;
     }
     if (!current.moved && Math.hypot(x - current.x, y - current.y) < DRAG_THRESHOLD) return;
@@ -486,9 +555,13 @@ export function Game({ world }: { world: WorldInfo }) {
     setDraft(fenceRequest(current.from, toWorld(map.camera, x, y), world.width, world.height));
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const current = gesture.current;
     gesture.current = null;
+    if (current?.kind === "pan" && !current.moved && event.button === 0) {
+      const id = renderer.current?.pick(...current.from) ?? null;
+      if (id !== null) follow(id);
+    }
     if (current?.kind === "fence" && current.moved && draft !== null) {
       // A fence cannot be taken back once built (§3.3), so a release asks rather than builds.
       setPending(draft);
@@ -505,7 +578,7 @@ export function Game({ world }: { world: WorldInfo }) {
   };
 
   return (
-    <div className="game">
+    <div className={`game ${tab === null ? "" : "exploring"}`}>
       <div
         ref={host}
         className={`map tool-${tool}`}
@@ -530,6 +603,12 @@ export function Game({ world }: { world: WorldInfo }) {
         tool={tool}
         onTool={setTool}
         onFit={() => renderer.current?.fitView()}
+        exploring={tab !== null}
+        onExplore={() => setTab((open) => (open === null ? "population" : null))}
+        layer={layer}
+        onLayer={setLayer}
+        showDeaths={showDeaths}
+        onShowDeaths={setShowDeaths}
         draft={draft}
         pending={pending}
         quote={quote}
@@ -557,6 +636,21 @@ export function Game({ world }: { world: WorldInfo }) {
           onQuote={quoteCull}
           onCull={cull}
           hint={hint === "species" ? <Hint text={HINT_TEXT.species} onDismiss={() => dismissHint("species")} /> : undefined}
+        />
+      )}
+      {tab !== null && (
+        <Explore
+          tab={tab}
+          onTab={setTab}
+          onClose={() => setTab(null)}
+          samples={samples}
+          traits={traits}
+          clusters={clusters}
+          followed={followed}
+          onFollow={follow}
+          onCentre={() => renderer.current?.centre()}
+          species={species}
+          selected={selected}
         />
       )}
       {briefing && scenario !== null && <Briefing scenario={scenario} first={seen?.briefing === false} onClose={closeBriefing} />}

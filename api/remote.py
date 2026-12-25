@@ -26,6 +26,7 @@ from api import wire
 from api.session import Refused
 from api.values import (
     BarrierView,
+    ClusterView,
     ConditionView,
     EntityReport,
     FieldView,
@@ -42,6 +43,7 @@ from api.values import (
     SpeciesReport,
     Status,
     TerrainView,
+    TraitsReport,
     WorldInfo,
 )
 
@@ -107,6 +109,12 @@ class RemoteSession:
 
     def species(self) -> tuple[SpeciesReport, ...]:
         return self._get("/species")
+
+    def traits(self) -> TraitsReport:
+        return self._get("/traits")
+
+    def clusters(self) -> ClusterView:
+        return self._get("/clusters")
 
     def scenario(self) -> Optional[ScenarioReport]:
         return self._get("/scenario")

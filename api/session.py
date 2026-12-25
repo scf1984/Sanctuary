@@ -24,6 +24,7 @@ import numpy as np
 
 from api.values import (
     BarrierView,
+    ClusterView,
     Column,
     ConditionView,
     CullRequest,
@@ -42,8 +43,11 @@ from api.values import (
     SpeciesReport,
     Status,
     TerrainView,
+    TraitDistribution,
+    TraitsReport,
     WorldInfo,
 )
+from core.genetics.speciation import mutation_step, propose, split_gap
 from core.selection import Selection
 from core.world.assembly import World
 from core.world.cull import Cull
@@ -76,6 +80,11 @@ NAME_LIMIT = 40
 """The longest name a species may be given, in characters. A name is saved in every snapshot and
 sent with every species list, so an unbounded one is a payload a typo could make megabytes long.
 Forty fits a row of the lineage list."""
+
+
+TRAIT_BINS = 24
+"""How many bins a trait's histogram has. Enough to show two humps in a species about to split, and
+few enough that a hundred animals still make a shape."""
 
 
 class Refused(Exception):
@@ -366,6 +375,84 @@ class Session:
                 )
             )
         return tuple(reports)
+
+    def traits(self) -> TraitsReport:
+        """Every trait's histogram over the living, by species (#157)."""
+        world = self._world
+        rows = self._living().to_indices()
+        tick = world.loop.tick_count
+        if not rows.size:
+            return TraitsReport(tick=tick, species=(), traits=())
+        species, member = np.unique(world.store.species_id[rows], return_inverse=True)
+        phenotype = world.genetics.heritable_at(rows).astype(np.float64)
+        traits = []
+        for column, gene in enumerate(world.config.genes):
+            values = phenotype[:, column]
+            low, high = float(values.min()), float(values.max())
+            # A trait everyone shares has no width to divide, so it is one full bin.
+            width = high - low if high > low else 1.0
+            bins = np.minimum(
+                ((values - low) / width * TRAIT_BINS).astype(np.int64), TRAIT_BINS - 1
+            )
+            counts = np.bincount(
+                member * TRAIT_BINS + bins, minlength=len(species) * TRAIT_BINS
+            ).reshape(len(species), TRAIT_BINS)
+            traits.append(
+                TraitDistribution(
+                    name=gene.name,
+                    low=low,
+                    high=high,
+                    mean=float(values.mean()),
+                    counts=tuple(tuple(row) for row in counts.tolist()),
+                )
+            )
+        return TraitsReport(tick=tick, species=tuple(species.tolist()), traits=tuple(traits))
+
+    def clusters(self) -> ClusterView:
+        """The living in the signature space species split in, flattened to two dimensions.
+
+        The groups come from `propose`, the clustering the split check itself runs, so the picture
+        and the check cannot disagree about who stands with whom. It draws nothing from the
+        world's generator, so looking changes nothing.
+        """
+        world = self._world
+        speciation = world.speciation
+        living = self._living()
+        rows = living.to_indices()
+        species = world.store.species_id[rows]
+        group = np.zeros(world.store.capacity, dtype=bool)
+        for species_id in np.unique(species).tolist():
+            members = Selection.from_indices(rows[species == species_id], living.capacity)
+            if len(members) >= 2 * speciation.config.min_founders:
+                group[propose(world.genetics, members, speciation.columns)[1].to_indices()] = True
+
+        flat = np.zeros((len(rows), 2))
+        shown = 0.0
+        if rows.size:
+            points = world.genetics.heritable_columns_at(rows, speciation.columns)
+            points = points.astype(np.float64)
+            points -= points.mean(axis=0)
+            variances, axes = np.linalg.eigh(points.T @ points)
+            axes = axes[:, ::-1][:, :2]
+            # An axis has no sign of its own. Fixing it by its largest loading keeps the picture
+            # from flipping over between two reads of a world that hardly moved.
+            largest = np.abs(axes).argmax(axis=0)
+            axes = axes * np.where(axes[largest, np.arange(axes.shape[1])] < 0.0, -1.0, 1.0)
+            flat[:, : axes.shape[1]] = points @ axes
+            total = float(variances.sum())
+            shown = float(variances[::-1][:2].sum()) / total if total > 0.0 else 1.0
+            step = float(mutation_step(world.genetics, rows).mean())
+            flat = flat / step if step > 0.0 else flat
+        return ClusterView(
+            tick=world.loop.tick_count,
+            ids=Column.of(world.store.row_ids()[rows]),
+            species=Column.of(species),
+            x=Column.of(flat[:, 0].astype(np.float32)),
+            y=Column.of(flat[:, 1].astype(np.float32)),
+            group=Column.of(group[rows]),
+            shown=shown,
+            split_gap=split_gap(speciation.config.ordinary, speciation.config.threshold),
+        )
 
     def scenario(self) -> Optional[ScenarioReport]:
         """The scenario this world was founded with and where its goal stands, or None for a world

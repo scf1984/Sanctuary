@@ -19,6 +19,18 @@ export interface BarrierView {
   readonly blocked_west: Column;
 }
 
+export interface ClusterView {
+  readonly $type: "ClusterView";
+  readonly tick: number;
+  readonly ids: Column;
+  readonly species: Column;
+  readonly x: Column;
+  readonly y: Column;
+  readonly group: Column;
+  readonly shown: number;
+  readonly split_gap: number;
+}
+
 export interface ConditionView {
   readonly $type: "ConditionView";
   readonly tick: number;
@@ -197,6 +209,22 @@ export interface TerrainView {
   readonly water_depth: Column;
 }
 
+export interface TraitDistribution {
+  readonly $type: "TraitDistribution";
+  readonly name: string;
+  readonly low: number;
+  readonly high: number;
+  readonly mean: number;
+  readonly counts: readonly (readonly number[])[];
+}
+
+export interface TraitsReport {
+  readonly $type: "TraitsReport";
+  readonly tick: number;
+  readonly species: readonly number[];
+  readonly traits: readonly TraitDistribution[];
+}
+
 export interface WorldInfo {
   readonly $type: "WorldInfo";
   readonly name: string;
@@ -215,4 +243,4 @@ export interface WorldInfo {
 export type Request = CullRequest | FenceRequest;
 
 /** Every tagged value the wire carries. */
-export type Value = Column | BarrierView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | Ledger | Pace | PaceRequest | Progress | Quote | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | WorldInfo;
+export type Value = Column | BarrierView | ClusterView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | Ledger | Pace | PaceRequest | Progress | Quote | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | TraitDistribution | TraitsReport | WorldInfo;

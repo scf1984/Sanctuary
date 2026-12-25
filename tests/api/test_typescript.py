@@ -27,6 +27,7 @@ def test_every_carried_type_has_an_interface():
         (tuple[str, ...], "readonly string[]"),
         (tuple[int, int], "readonly [number, number]"),
         (tuple[Optional[float], ...], "readonly (number | null)[]"),
+        (tuple[tuple[int, ...], ...], "readonly (readonly number[])[]"),
         (values.Status, "Status"),
         (values.Column, "Column"),
     ],

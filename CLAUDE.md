@@ -2275,6 +2275,22 @@ reproduction precisely so that it can), and anything keyed by row, `alive` bit o
 the newborn from wherever its predecessor fell. Matching by id is also order-independent, which a
 frame needs because the world lists animals in row order and that order shifts as rows are reused.
 
+**The game client's Explore panel shows what the world already knows** (#369, from the owner's first
+playtest): the recorded population, births and deaths, a histogram per trait, the species map, and
+one followed animal. The ground can be tinted by any world field. Looking is free (#151). Three
+rules hold for it:
+
+- **Histograms and the species map are reduced by `Session`, never in the client** (§4). Both read
+  the heritable phenotype, as the recorded means do (#239), so an ageing population does not read as
+  an evolving one.
+- **The species map is the space splits are decided in**: the scent signatures, in mutation steps,
+  with the two groups from `propose`, which the split check itself runs. It flattens eight
+  dimensions to two and says how much that keeps, because groups that overlap in it may be apart.
+- **A death is marked where the animal was last seen, and its cause is not shown**, because none is
+  recorded. An attack on the same tick is not a cause: strikes land on every touching pair, however
+  weakly. Counted that way 74–85% of deaths looked like attacks, while attacks that took an
+  animal's whole pool were 4% of deaths in a settled world and 57% in a young one.
+
 **Species are a colour mode and a lineage tree in the game client** — settled on #314 (the owner's
 decisions 4 and 5), which answers §5's "how is lineage displayed". The viewer's rule that colour
 encodes condition, not identity, still holds for the viewer, and in the game it holds for every

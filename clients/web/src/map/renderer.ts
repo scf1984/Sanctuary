@@ -5,18 +5,41 @@
 
 import { Application, Container, Graphics, Particle, ParticleContainer, Sprite, Texture } from "pixi.js";
 
-import type { BarrierView, TerrainView, WorldInfo } from "../api/values";
-import { blendInto, pair, type Pairing, type Positions } from "../world/frames";
+import type { BarrierView, FieldView, TerrainView, WorldInfo } from "../api/values";
+import { blendInto, died, pair, type Pairing, type Positions } from "../world/frames";
 import { blendPeriod } from "../world/pace";
 import { type Camera, fit, TOP_INSET, toScreen } from "./camera";
 import { type Tints, UNKNOWN } from "./colours";
 import { fenceSegments, type Segment } from "./fence";
+import { LAYERS, layerPixels } from "./layers";
 import { CASING, FENCE } from "./palette";
 import { terrainPixels } from "./terrain";
 
 /** Pixels: a dot's fill radius, and the casing ring's width around it. */
 const DOT_RADIUS = 2.5;
 const CASING_WIDTH = 1;
+/** Milliseconds a death stays marked, and half the mark's width in pixels. */
+const MARK_MS = 6000;
+const MARK_SIZE = 3.5;
+/** Marks kept at most: a long catch-up arrives as a few frames with thousands dead between them. */
+const MOST_MARKS = 1500;
+/** Pixels from a dot within which a click means that animal. */
+const PICK_REACH = 12;
+
+/** A grid of one texel per cell, unsmeared, as a sprite in world units. */
+function gridSprite(pixels: { rows: number; cols: number; rgba: Uint8ClampedArray }, cellSize: number): Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = pixels.cols;
+  canvas.height = pixels.rows;
+  const context = canvas.getContext("2d");
+  if (context === null) throw new Error("no 2D context to draw the ground with");
+  context.putImageData(new ImageData(new Uint8ClampedArray(pixels.rgba), pixels.cols, pixels.rows), 0, 0);
+  const texture = Texture.from(canvas);
+  texture.source.scaleMode = "nearest";
+  const sprite = new Sprite(texture);
+  sprite.scale.set(cellSize);
+  return sprite;
+}
 
 function disc(radius: number): Texture {
   const size = Math.ceil(radius * 2) + 2;
@@ -54,6 +77,15 @@ export class MapRenderer {
   /** The world's rate, which bounds how long a blend may take (`blendPeriod`). */
   ticksPerSecond = 1;
   camera: Camera;
+  /** Whether a death is marked where it happened. */
+  showDeaths = true;
+  private layer: Sprite | null = null;
+  private readonly marks = new Graphics();
+  private readonly ring = new Graphics();
+  /** Deaths by the frame that found them, oldest first, each batch fading together. */
+  private deaths: { places: (readonly [number, number])[]; at: number }[] = [];
+  private followed: number | null = null;
+  private followedAt = -1;
 
   private constructor(app: Application, world: WorldInfo) {
     this.app = app;
@@ -62,7 +94,7 @@ export class MapRenderer {
     // The ring's colour moves too: a selected species dims everyone else's ring with their fill.
     this.casing = new ParticleContainer({ dynamicProperties: { position: true, color: true } });
     this.fill = new ParticleContainer({ dynamicProperties: { position: true, color: true } });
-    app.stage.addChild(this.ground, this.fences, this.casing, this.fill, this.draft);
+    app.stage.addChild(this.ground, this.fences, this.casing, this.fill, this.marks, this.ring, this.draft);
     app.ticker.add(() => this.draw());
   }
 
@@ -96,21 +128,57 @@ export class MapRenderer {
   }
 
   setTerrain(view: TerrainView): void {
-    const { rows, cols, rgba } = terrainPixels(view);
-    const canvas = document.createElement("canvas");
-    canvas.width = cols;
-    canvas.height = rows;
-    const context = canvas.getContext("2d");
-    if (context === null) throw new Error("no 2D context to draw the terrain with");
-    context.putImageData(new ImageData(new Uint8ClampedArray(rgba), cols, rows), 0, 0);
-    const texture = Texture.from(canvas);
-    // One texel is one cell, so neighbouring cells must not be smeared into each other.
-    texture.source.scaleMode = "nearest";
-    const sprite = new Sprite(texture);
-    sprite.scale.set(this.world.cell_size);
     this.ground.removeChildren();
-    this.ground.addChild(sprite);
+    this.ground.addChild(gridSprite(terrainPixels(view), this.world.cell_size));
     this.setCamera(this.camera);
+  }
+
+  /** Tint the ground by one of the world's fields, or show it bare. */
+  setLayer(view: FieldView | null): void {
+    // Its texture goes with it: a layer is replaced every tick or two, so a kept one is a leak.
+    this.layer?.destroy({ texture: true, textureSource: true });
+    this.layer = null;
+    if (view === null) return;
+    const layer = LAYERS[view.layer];
+    if (layer === undefined) throw new Error(`no tint for the field ${view.layer}`);
+    this.layer = gridSprite(layerPixels(view, layer.color), this.world.cell_size);
+    this.ground.addChild(this.layer);
+  }
+
+  /** The animal drawn nearest a screen point, by id, or null if none is close. */
+  pick(px: number, py: number): number | null {
+    if (this.pairing === null) return null;
+    const { left, top, scale } = this.camera;
+    const { ids } = this.pairing.next;
+    let best: number | null = null;
+    let nearest = PICK_REACH;
+    for (let i = 0; i < ids.length; i++) {
+      const away = Math.hypot(((this.x[i] as number) - left) * scale - px, ((this.y[i] as number) - top) * scale - py);
+      if (away < nearest) [best, nearest] = [ids[i] as number, away];
+    }
+    return best;
+  }
+
+  /** Ring one animal wherever it goes, or none. */
+  follow(id: number | null): void {
+    this.followed = id;
+    this.followedAt = this.indexOfFollowed();
+  }
+
+  /** Bring the followed animal to the middle of the screen. */
+  centre(): void {
+    if (this.followedAt < 0) return;
+    const { scale } = this.camera;
+    this.setCamera({
+      scale,
+      left: (this.x[this.followedAt] as number) - this.app.screen.width / 2 / scale,
+      // Above the middle, because the Explore panel covers the foot of the map.
+      top: (this.y[this.followedAt] as number) - this.app.screen.height / 3 / scale,
+    });
+  }
+
+  private indexOfFollowed(): number {
+    return this.followed === null || this.pairing === null ? -1 : this.pairing.next.ids.indexOf(this.followed);
   }
 
   setBarriers(view: BarrierView): void {
@@ -128,8 +196,10 @@ export class MapRenderer {
     }
     if (latest !== null) {
       this.period = blendPeriod(now - this.arrived, frame.tick - latest.tick, this.ticksPerSecond);
+      this.deaths.push({ places: died(latest, frame).slice(0, MOST_MARKS), at: now });
     }
     this.pairing = pair(latest, frame);
+    this.followedAt = this.indexOfFollowed();
     this.arrived = now;
     this.resize(frame.ids.length);
     if (this.x.length < frame.ids.length) {
@@ -186,6 +256,35 @@ export class MapRenderer {
       const dot = fill[i] as Particle;
       ring.x = dot.x = px;
       ring.y = dot.y = py;
+    }
+    this.drawMarks();
+    this.ring.clear();
+    if (this.followedAt >= 0) {
+      const [px, py] = toScreen(this.camera, x[this.followedAt] as number, y[this.followedAt] as number);
+      this.ring.circle(px, py, 10).stroke({ width: 4, color: 0x1d1f1c }).circle(px, py, 10).stroke({ width: 2, color: CASING });
+    }
+  }
+
+  /** A cross where each animal died, fading. Light over dark, as every mark on this ground is cased. */
+  private drawMarks(): void {
+    const now = performance.now();
+    this.deaths = this.deaths.filter((batch) => now - batch.at < MARK_MS);
+    this.marks.clear();
+    if (!this.showDeaths) return;
+    for (const { places, at } of this.deaths) {
+      if (places.length === 0) continue;
+      const alpha = 1 - (now - at) / MARK_MS;
+      for (const [width, color] of [
+        [4, 0x1d1f1c],
+        [2, CASING],
+      ] as const) {
+        for (const [wx, wy] of places) {
+          const [px, py] = toScreen(this.camera, wx, wy);
+          this.marks.moveTo(px - MARK_SIZE, py - MARK_SIZE).lineTo(px + MARK_SIZE, py + MARK_SIZE);
+          this.marks.moveTo(px + MARK_SIZE, py - MARK_SIZE).lineTo(px - MARK_SIZE, py + MARK_SIZE);
+        }
+        this.marks.stroke({ width, color, alpha });
+      }
     }
   }
 

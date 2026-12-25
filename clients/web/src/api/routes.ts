@@ -9,6 +9,8 @@ export const ROUTES = [
   "/history",
   "/ledger",
   "/species",
+  "/traits",
+  "/clusters",
   "/scenario",
   "/condition",
   "/field",

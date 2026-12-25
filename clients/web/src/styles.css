@@ -202,7 +202,7 @@ button:disabled {
 
 .legend .modes button {
   text-transform: capitalize;
-  padding: 3px 8px;
+  padding: 3px 6px;
 }
 
 .ramp {
@@ -304,7 +304,7 @@ button:disabled {
   top: 64px;
   left: 12px;
   width: 280px;
-  max-height: calc(100% - 64px - 230px);
+  max-height: calc(100% - 64px - 300px);
   overflow-y: auto;
   padding: 10px;
   background: var(--panel);
@@ -615,4 +615,314 @@ button:disabled {
    context of its own, so the bar as a whole has to sit above the panels for the hint to show. */
 .bar {
   z-index: 6;
+}
+
+/* The Explore panel (#369): along the bottom, beside the legend, only while it is open. */
+.explore {
+  position: absolute;
+  left: 264px;
+  right: 12px;
+  bottom: 12px;
+  height: min(340px, 48%);
+  display: flex;
+  flex-direction: column;
+  background: rgba(24, 26, 23, 0.95);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  z-index: 4;
+}
+
+.explore nav {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--edge);
+}
+
+.explore .close {
+  margin-left: auto;
+}
+
+.explore .body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.game.exploring .notices {
+  bottom: calc(min(340px, 48%) + 24px);
+  z-index: 5;
+}
+
+.explore .summary {
+  margin: 0 0 10px;
+  line-height: 1.4;
+}
+
+.explore .keys > span {
+  margin-left: 12px;
+  white-space: nowrap;
+}
+
+.explore .keys i,
+.explore .readout i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 3px;
+  border-radius: 2px;
+}
+
+.explore .charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px 20px;
+}
+
+.explore .traits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px 16px;
+}
+
+.explore figure {
+  margin: 0;
+  min-width: 0;
+}
+
+.explore figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.explore .when,
+.explore .ends {
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.explore .ends {
+  display: flex;
+  justify-content: space-between;
+}
+
+.explore .readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.explore .readout strong {
+  color: var(--ink);
+}
+
+.explore figure svg {
+  display: block;
+  width: 100%;
+  height: 92px;
+}
+
+.explore .trait svg {
+  height: 46px;
+}
+
+.explore polyline {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.explore svg line {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.explore .base {
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
+.explore .cross,
+.explore .mean {
+  stroke: var(--ink);
+}
+
+.explore .trait .mean {
+  stroke-width: 2;
+}
+
+.explore .before {
+  stroke: var(--ink);
+  stroke-dasharray: 3 3;
+}
+
+.explore .hit {
+  fill: transparent;
+}
+
+.explore .hit:hover {
+  fill: rgba(255, 255, 255, 0.14);
+}
+
+.explore details {
+  margin-top: 14px;
+}
+
+.explore summary {
+  cursor: pointer;
+}
+
+.explore .clusters,
+.explore .animal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.explore .clusters canvas {
+  flex: 1 1 420px;
+  min-width: 0;
+  max-width: 560px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.explore .notes {
+  flex: 1 1 240px;
+  line-height: 1.4;
+}
+
+.explore .notes p {
+  margin: 0 0 8px;
+}
+
+.explore .notes ul,
+.explore .drives,
+.explore .genes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explore .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #fcfcfb;
+}
+
+.explore .animal > div {
+  flex: 1 1 280px;
+}
+
+.explore h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.explore h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.explore dl {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 2px 8px;
+  margin: 0 0 10px;
+}
+
+.explore dt {
+  color: var(--ink-soft);
+}
+
+.explore dd {
+  margin: 0;
+}
+
+.explore .drives li,
+.explore .genes li {
+  display: grid;
+  grid-template-columns: 120px 1fr 48px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.explore .drives li > :first-child {
+  text-transform: capitalize;
+}
+
+.explore li > :last-child:not(:only-child) {
+  text-align: right;
+}
+
+.explore .notes li > :last-child:not(:only-child) {
+  text-align: left;
+}
+
+.explore .track i {
+  display: block;
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+  background: #3987e5;
+}
+
+.explore .strip {
+  position: relative;
+  height: 2px;
+  background: linear-gradient(to right, transparent calc(50% - 0.5px), var(--ink) 0, var(--ink) calc(50% + 0.5px), transparent 0),
+    rgba(255, 255, 255, 0.2);
+}
+
+.explore .strip i {
+  position: absolute;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #3987e5;
+}
+
+.legend .ground {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.legend select {
+  flex: 1;
+  font: inherit;
+  color: var(--ink);
+  background: #2a2d28;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+
+.legend .cross-mark {
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .explore {
+    left: 12px;
+  }
 }

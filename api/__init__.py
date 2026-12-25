@@ -8,6 +8,7 @@ and nothing a client holds can reach back into a running world.
 from api.session import CONDITIONS, FIELD_LAYERS, Refused, Session, create, scenarios, worlds
 from api.values import (
     BarrierView,
+    ClusterView,
     Column,
     ConditionView,
     CullRequest,
@@ -30,6 +31,8 @@ from api.values import (
     SpeciesReport,
     Status,
     TerrainView,
+    TraitDistribution,
+    TraitsReport,
     WorldInfo,
 )
 
@@ -42,6 +45,7 @@ from worlds import DEFAULT_WORLD
 
 __all__ = [
     "BarrierView",
+    "ClusterView",
     "CONDITIONS",
     "DEFAULT_WORLD",
     "Column",
@@ -70,6 +74,8 @@ __all__ = [
     "SpeciesReport",
     "Status",
     "TerrainView",
+    "TraitDistribution",
+    "TraitsReport",
     "WorldInfo",
     "connect",
     "create",
