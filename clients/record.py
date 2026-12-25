@@ -3,9 +3,9 @@
 `python -m clients.record http://127.0.0.1:8765 --out saves/playtest-ann`
 
 It writes everything the service can say about the world to `record-<tick>.json`, and prints a
-summary to paste into #292 beside the observer's notes. Run it **at the end** of a session, never
-just before one: any request counts as the player looking and pays the ticks the world owes, so
-recording before a player returns would hide the catch-up they are there to be watched meeting.
+summary to paste into #292 beside the observer's notes. It can run at any time. Only an open event
+stream wakes the world, and this opens none, so a recording taken while nobody watches does not
+spend the catch-up a returning player is there to meet. It holds the world as of its last wake.
 
 A world's metric history is a sliding window and cannot be recomputed (CLAUDE.md §2.2, §4), so a
 recording also says which ticks its series covers. Two recordings whose series overlap have the
