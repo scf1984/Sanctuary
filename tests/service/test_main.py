@@ -148,3 +148,19 @@ def test_a_world_that_stopped_is_not_saved_over_its_last_good_snapshot(tmp_path,
     assert snapshot.read_bytes() == good
     assert lines[-1] == ("saved", None)
     assert any("not saved" in line and "a system broke" in line for line in lines if isinstance(line, str))
+
+
+def test_a_running_world_is_saved_without_being_stopped(tmp_path):
+    """#366: what a killed process leaves behind is a recent world, not the founding."""
+    clock = {"now": 1_000.0}
+    tick = lambda: clock["now"]  # noqa: E731 - a clock set by hand
+    stopping, thread, _lines, _remote = serve(tmp_path / "w", "--save-every", "0.05", clock=tick)
+    clock["now"] += 10.0
+
+    snapshot = tmp_path / "w" / "snapshot.npz"
+    deadline = time.time() + 30.0
+    while not snapshot.exists():
+        assert time.time() < deadline, "nothing was saved while the service ran"
+        time.sleep(0.02)
+    stopping.set()
+    thread.join(timeout=30.0)
