@@ -116,7 +116,7 @@ export function Hud(props: Props) {
           its last save.
         </div>
       )}
-      {props.failure !== null && <div className="banner failure">Lost the world: {props.failure}</div>}
+      {props.failure !== null && <div className="banner failure">{props.failure}.</div>}
 
       <aside className="tools">
         {props.scenario !== null && <GoalPanel scenario={props.scenario} species={props.species} onBriefing={props.onBriefing} />}

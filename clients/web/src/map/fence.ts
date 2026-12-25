@@ -2,7 +2,7 @@
 // *edges* (#27), so it is drawn as lines between cells: filling cells would put it half a cell
 // off and make a pen look one cell smaller than the one the animals are held by (§3.3).
 
-import type { BarrierView, FenceRequest } from "../api/values";
+import type { BarrierView, FenceRequest, Record as LedgerRecord } from "../api/values";
 import { decodeColumn } from "../api/wire";
 
 /** A drag between two world points, clamped to the map: the request a release would make. */
@@ -16,6 +16,12 @@ export function fenceRequest(a: readonly [number, number], b: readonly [number, 
     second_x: clampX(b[0]),
     second_y: clampY(b[1]),
   };
+}
+
+/** How many fences the ledger says went up, whoever asked for them. When it moves, the barriers on
+ * screen are out of date (#346). */
+export function builtFences(records: readonly LedgerRecord[]): number {
+  return records.filter((record) => record.name === "fence" && record.refusal === null).length;
 }
 
 export type Segment = readonly [number, number, number, number];

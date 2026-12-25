@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BarrierView, Column, TerrainView } from "../api/values";
 import { fit, pan, toScreen, toWorld, zoomAt } from "./camera";
-import { fenceRequest, fenceSegments } from "./fence";
+import { builtFences, fenceRequest, fenceSegments } from "./fence";
 import { dotTints, UNKNOWN } from "./colours";
 import { CASING, CONDITION_RAMP, conditionStep, DIMMED_FILL, SPECIES_PALETTE, speciesColor } from "./palette";
 import { terrainPixels } from "./terrain";
@@ -158,5 +158,12 @@ describe("fitting below the status bar", () => {
     expect(camera.scale).toBe(4);
     expect(toScreen(camera, 50, 0)[1]).toBeCloseTo(56);
     expect(toScreen(camera, 50, 100)[1]).toBeCloseTo(456);
+  });
+});
+
+describe("builtFences", () => {
+  it("counts fences that went up, not refused ones or culls", () => {
+    const record = (name: string, refusal: string | null) => ({ $type: "Record" as const, tick: 1, name, cost: 5, refusal });
+    expect(builtFences([record("fence", null), record("fence", "too thin"), record("cull", null), record("fence", null)])).toBe(2);
   });
 });

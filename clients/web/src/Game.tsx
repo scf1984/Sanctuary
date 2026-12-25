@@ -12,8 +12,9 @@ import { Hud, type Notice } from "./hud/Hud";
 import { SpeciesPanel } from "./hud/Species";
 import { pan, toWorld, zoomAt } from "./map/camera";
 import { dotTints, SPECIES_MODE } from "./map/colours";
-import { fenceRequest } from "./map/fence";
+import { builtFences, fenceRequest } from "./map/fence";
 import { MapRenderer } from "./map/renderer";
+import { describeFailures, failed, NO_FAILURES, recovered, type Failures } from "./world/failures";
 import { positions, type Positions } from "./world/frames";
 import { hotkeyFor } from "./world/hotkeys";
 import { newSplits, speciesLabel, speciesSeries } from "./world/lineage";
@@ -50,7 +51,7 @@ export function Game({ world }: { world: WorldInfo }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failures, setFailures] = useState<Failures>(NO_FAILURES);
   const [pace, setPace] = useState<Pace | null>(null);
   /** The rate a resume returns to: the last one chosen, so pausing a fast-forward and resuming
    * keeps the fast-forward. */
@@ -68,10 +69,10 @@ export function Game({ world }: { world: WorldInfo }) {
   const [seen, setSeen] = useState<Seen | null>(null);
   const [briefing, setBriefing] = useState(false);
 
-  // A request's outcome lands in the ledger at the next tick boundary (§2.7), so after asking, the
-  // next progress event is when to look. `known` is how many records the player has been shown.
-  const awaitingOutcome = useRef(false);
+  /** How many ledger records the player has been shown. */
   const known = useRef<number | null>(null);
+  /** How many built fences the barriers on the map include, or null before they are first read. */
+  const drawnFences = useRef<number | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const selectedRef = useRef(selected);
@@ -94,6 +95,17 @@ export function Game({ world }: { world: WorldInfo }) {
     setTimeout(() => setNotices((all) => all.filter((n) => n.id !== id)), 8000);
   }, []);
 
+  /** Run one refresh, reporting its failure until the same refresh next succeeds (#346). It never
+   * rejects, so a caller may leave it unawaited. */
+  const attempt = useCallback(async (what: string, read: () => Promise<void>) => {
+    try {
+      await read();
+      setFailures((current) => recovered(current, what));
+    } catch (error) {
+      setFailures((current) => failed(current, what, error));
+    }
+  }, []);
+
   // -- frames ------------------------------------------------------------------------------------
 
   const fetching = useRef(false);
@@ -104,7 +116,7 @@ export function Game({ world }: { world: WorldInfo }) {
       return;
     }
     fetching.current = true;
-    try {
+    await attempt("the animals", async () => {
       do {
         again.current = false;
         if (modeRef.current === SPECIES_MODE) {
@@ -122,36 +134,37 @@ export function Game({ world }: { world: WorldInfo }) {
         }
         paint();
       } while (again.current);
-    } catch (error) {
-      setFailure(String(error));
-    } finally {
-      fetching.current = false;
-    }
-  }, [paint]);
+    });
+    fetching.current = false;
+  }, [paint, attempt]);
 
   // -- species -----------------------------------------------------------------------------------
 
-  const refreshSpecies = useCallback(async () => {
-    const next = await client.species();
-    const known = knownSpecies.current;
-    if (known === null) {
-      // A world that has already split opens on species: that is what there is to see.
-      if (next.length > 1) setMode(SPECIES_MODE);
-    } else {
-      const byId = new Map(next.map((report) => [report.id, report]));
-      for (const split of newSplits(next, known)) {
-        const parent = split.parent === null ? undefined : byId.get(split.parent);
-        const from = parent === undefined ? "its parent" : speciesLabel(parent);
-        notify({
-          tone: "ok",
-          text: `A new species has split off from ${from}, with ${split.founders ?? 0} founders. Name it in the species list.`,
-        });
-        setMode(SPECIES_MODE);
-      }
-    }
-    knownSpecies.current = new Set(next.map((report) => report.id));
-    setSpecies(next);
-  }, [notify]);
+  const refreshSpecies = useCallback(
+    () =>
+      attempt("the species", async () => {
+        const next = await client.species();
+        const known = knownSpecies.current;
+        if (known === null) {
+          // A world that has already split opens on species: that is what there is to see.
+          if (next.length > 1) setMode(SPECIES_MODE);
+        } else {
+          const byId = new Map(next.map((report) => [report.id, report]));
+          for (const split of newSplits(next, known)) {
+            const parent = split.parent === null ? undefined : byId.get(split.parent);
+            const from = parent === undefined ? "its parent" : speciesLabel(parent);
+            notify({
+              tone: "ok",
+              text: `A new species has split off from ${from}, with ${split.founders ?? 0} founders. Name it in the species list.`,
+            });
+            setMode(SPECIES_MODE);
+          }
+        }
+        knownSpecies.current = new Set(next.map((report) => report.id));
+        setSpecies(next);
+      }),
+    [notify, attempt],
+  );
 
   // -- the scenario (#317) ------------------------------------------------------------------------
 
@@ -159,18 +172,22 @@ export function Game({ world }: { world: WorldInfo }) {
    * until the first read, which announces nothing: an outcome reached while the player was away is
    * on the goal panel when they arrive. */
   const shownOutcome = useRef<string | null>(null);
-  const refreshScenario = useCallback(async () => {
-    const next = await client.scenario();
-    if (next !== null && shownOutcome.current === "open" && next.outcome !== "open") {
-      notify(
-        next.outcome === "met"
-          ? { tone: "ok", text: `Goal done: ${next.title}. The world keeps running as a sandbox.` }
-          : { tone: "refused", text: `Goal lost: ${next.reason ?? "a species died out"}.` },
-      );
-    }
-    shownOutcome.current = next?.outcome ?? null;
-    setScenario(next);
-  }, [notify]);
+  const refreshScenario = useCallback(
+    () =>
+      attempt("the goal", async () => {
+        const next = await client.scenario();
+        if (next !== null && shownOutcome.current === "open" && next.outcome !== "open") {
+          notify(
+            next.outcome === "met"
+              ? { tone: "ok", text: `Goal done: ${next.title}. The world keeps running as a sandbox.` }
+              : { tone: "refused", text: `Goal lost: ${next.reason ?? "a species died out"}.` },
+          );
+        }
+        shownOutcome.current = next?.outcome ?? null;
+        setScenario(next);
+      }),
+    [notify, attempt],
+  );
 
   const remember = useCallback(
     (change: (current: Seen) => Seen) => {
@@ -191,12 +208,16 @@ export function Game({ world }: { world: WorldInfo }) {
 
   const dismissHint = useCallback((hint: HintId) => remember((current) => markDone(current, hint)), [remember]);
 
-  const refreshHistory = useCallback(async () => {
-    historyRead.current = performance.now();
-    const samples = await client.history();
-    const count = samples.reduce((widest, sample) => Math.max(widest, sample.species_living.length), 0);
-    setSeries(new Map(Array.from({ length: count }, (_, id) => [id, speciesSeries(samples, id)])));
-  }, []);
+  const refreshHistory = useCallback(
+    () =>
+      attempt("the history", async () => {
+        historyRead.current = performance.now();
+        const samples = await client.history();
+        const count = samples.reduce((widest, sample) => Math.max(widest, sample.species_living.length), 0);
+        setSeries(new Map(Array.from({ length: count }, (_, id) => [id, speciesSeries(samples, id)])));
+      }),
+    [attempt],
+  );
 
   const rename = useCallback(
     async (id: number, name: string) => {
@@ -210,20 +231,36 @@ export function Game({ world }: { world: WorldInfo }) {
     [notify],
   );
 
-  const refreshLedger = useCallback(async () => {
-    const next = await client.ledger();
-    if (known.current !== null) {
-      for (const record of next.records.slice(known.current)) {
-        notify(
-          record.refusal === null
-            ? { tone: "ok", text: `${label(record.name)} ${DONE[record.name] ?? "done"} for ${record.cost.toFixed(0)}.` }
-            : { tone: "refused", text: `${label(record.name)} refused: ${record.refusal}` },
-        );
-      }
-    }
-    known.current = next.records.length;
-    setLedger(next);
-  }, [notify]);
+  const refreshLedger = useCallback(
+    () =>
+      attempt("the ledger", async () => {
+        const next = await client.ledger();
+        if (known.current !== null) {
+          for (const record of next.records.slice(known.current)) {
+            notify(
+              record.refusal === null
+                ? { tone: "ok", text: `${label(record.name)} ${DONE[record.name] ?? "done"} for ${record.cost.toFixed(0)}.` }
+                : { tone: "refused", text: `${label(record.name)} refused: ${record.refusal}` },
+            );
+          }
+        }
+        known.current = next.records.length;
+        setLedger(next);
+        // Read off the ledger rather than after this page's own requests, so a fence built from
+        // another tab or the viewer is drawn too. The count moves only once the barriers are on the
+        // map, so a failed read is tried again at the next refresh.
+        const map = renderer.current;
+        const built = builtFences(next.records);
+        if (map !== null && built !== drawnFences.current) {
+          const view = await client.barriers();
+          if (renderer.current === map) {
+            map.setBarriers(view);
+            drawnFences.current = built;
+          }
+        }
+      }),
+    [notify, attempt],
+  );
 
   // -- pace --------------------------------------------------------------------------------------
 
@@ -274,33 +311,36 @@ export function Game({ world }: { world: WorldInfo }) {
         return;
       }
       renderer.current = map;
-      const [terrain, barriers, first] = await Promise.all([client.terrain(), client.barriers(), client.status()]);
+      drawnFences.current = null;
+      const [terrain, first] = await Promise.all([client.terrain(), client.status()]);
       map.setTerrain(terrain);
-      map.setBarriers(barriers);
       setStatus(first);
       await Promise.all([refreshFrame(), refreshLedger(), refreshSpecies(), refreshHistory(), refreshScenario()]);
-      stop = client.follow((event) => {
-        setProgress(event);
-        setStatus(event.status);
+      const refresh = () => {
         void refreshFrame();
         // Every tick, not only after a request: income lands at each metrics sample (#308), so
-        // the balance moves on its own.
+        // the balance moves on its own, and other clients spend it.
         void refreshLedger();
         // Every tick too: the counts move, and a split rides `status.splits` (#314).
         void refreshSpecies();
         void refreshScenario();
         if (performance.now() - historyRead.current > HISTORY_INTERVAL) void refreshHistory();
-        if (awaitingOutcome.current) {
-          awaitingOutcome.current = false;
-          void client.barriers().then((view) => renderer.current?.setBarriers(view));
-        }
+      };
+      stop = client.follow((event) => {
+        setProgress(event);
+        setStatus(event.status);
+        refresh();
       }, (open) => {
         setConnected(open);
+        if (!open) return;
         // The service returns the world to its own rate when the last stream closes (§2.4), so a
         // dropped and reopened stream may find a different pace than the one this page chose.
-        if (open) void refreshPace();
+        void refreshPace();
+        // The stream says nothing until the next tick, and a collapsed world has none, so what
+        // failed while the service was away is read again here.
+        refresh();
       });
-    })().catch((error: unknown) => setFailure(String(error)));
+    })().catch((error: unknown) => setFailures((current) => failed(current, "the world", error)));
     return () => {
       live = false;
       stop();
@@ -318,7 +358,7 @@ export function Game({ world }: { world: WorldInfo }) {
     if (!read.briefing) setBriefing(true);
   }, [scenarioName]);
 
-  const fenced = ledger?.records.some((record) => record.name === "fence" && record.refusal === null) ?? false;
+  const fenced = ledger !== null && builtFences(ledger.records) > 0;
   const hint =
     scenario === null || seen === null || briefing
       ? null
@@ -370,7 +410,6 @@ export function Game({ world }: { world: WorldInfo }) {
     if (pending === null) return;
     try {
       await client.request(pending);
-      awaitingOutcome.current = true;
       notify({ tone: "info", text: "Fence queued: it goes up at the next tick." });
     } catch (error) {
       notify({ tone: "refused", text: error instanceof client.Refused ? error.message : String(error) });
@@ -390,7 +429,6 @@ export function Game({ world }: { world: WorldInfo }) {
     async (species: number, count: number) => {
       try {
         await client.request({ $type: "CullRequest", species_id: species, count });
-        awaitingOutcome.current = true;
         notify({ tone: "info", text: `Cull of ${count} queued: it happens at the next tick.` });
       } catch (error) {
         notify({ tone: "refused", text: error instanceof client.Refused ? error.message : String(error) });
@@ -500,7 +538,7 @@ export function Game({ world }: { world: WorldInfo }) {
         onBuild={build}
         onCancel={cancel}
         notices={notices}
-        failure={failure}
+        failure={describeFailures(failures)}
         scenario={scenario}
         species={species}
         onBriefing={() => setBriefing(true)}
