@@ -27,6 +27,7 @@ const species = (id: number, name: string | null = null): SpeciesReport => ({
   name,
   parent: id === 0 ? null : 0,
   split_tick: id === 0 ? null : 1440,
+  introduced: false,
   founders: id === 0 ? null : 40,
   living: 10,
 });

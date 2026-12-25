@@ -81,6 +81,8 @@ def summarise(recorded: dict[str, Any]) -> str:
     names = {report.id: report.name or f"Species {report.id + 1}" for report in recorded["species"]}
     for report in recorded["species"]:
         split = "founding" if report.split_tick is None else sim_time(report.split_tick)
+        if report.introduced:
+            split += " (hunters bred by the player)"
         parent = "" if report.parent is None else names[report.parent]
         founders = "" if report.founders is None else report.founders
         living = report.living or "extinct"

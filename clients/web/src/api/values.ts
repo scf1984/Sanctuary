@@ -102,6 +102,12 @@ export interface GeneReading {
   readonly stored: number;
 }
 
+export interface IntroduceRequest {
+  readonly $type: "IntroduceRequest";
+  readonly species_id: number;
+  readonly count: number;
+}
+
 export interface Ledger {
   readonly $type: "Ledger";
   readonly balance: number;
@@ -190,6 +196,7 @@ export interface SpeciesReport {
   readonly parent: number | null;
   readonly split_tick: number | null;
   readonly founders: number | null;
+  readonly introduced: boolean;
   readonly living: number;
 }
 
@@ -238,10 +245,11 @@ export interface WorldInfo {
   readonly field_layers: readonly string[];
   readonly conditions: readonly string[];
   readonly cull_survivors: number;
+  readonly species_minimum: number;
 }
 
 /** What a client may ask a world to do (POST /quote, POST /request). */
-export type Request = CullRequest | FenceRequest;
+export type Request = CullRequest | FenceRequest | IntroduceRequest;
 
 /** Every tagged value the wire carries. */
-export type Value = Column | BarrierView | ClusterView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | Ledger | Pace | PaceRequest | Progress | Quote | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | TraitDistribution | TraitsReport | WorldInfo;
+export type Value = Column | BarrierView | ClusterView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | IntroduceRequest | Ledger | Pace | PaceRequest | Progress | Quote | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | TraitDistribution | TraitsReport | WorldInfo;

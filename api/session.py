@@ -34,6 +34,7 @@ from api.values import (
     FieldView,
     Frame,
     GeneReading,
+    IntroduceRequest,
     Ledger,
     Quote,
     Request,
@@ -52,6 +53,7 @@ from core.selection import Selection
 from core.world.assembly import World
 from core.world.cull import Cull
 from core.world.fence import Fence
+from core.world.introduce import Introduce
 from core.world.interventions import Intervention
 from metrics import MetricHistory
 from persistence import SnapshotError, load, save
@@ -192,7 +194,9 @@ class Session:
             tick=loop.tick_count,
             collapsed=loop.collapsed,
             living=len(self._living()),
-            splits=len(self._world.speciation.lineage.splits()),
+            splits=sum(
+                not split.introduced for split in self._world.speciation.lineage.splits()
+            ),
             failure=self._failure,
         )
 
@@ -240,6 +244,7 @@ class Session:
             field_layers=FIELD_LAYERS,
             conditions=CONDITIONS,
             cull_survivors=self._world.config.cull.survivors,
+            species_minimum=self._world.config.speciation.min_founders,
         )
 
     def terrain(self) -> TerrainView:
@@ -386,6 +391,7 @@ class Session:
                     parent=None if split is None else split.parent_species_id,
                     split_tick=None if split is None else split.tick,
                     founders=None if split is None else split.founders,
+                    introduced=split is not None and split.introduced,
                     living=int(living[species]),
                 )
             )
@@ -573,6 +579,20 @@ class Session:
                 world.config.cull,
                 request.species_id,
                 request.count,
+                world.rng,
+            )
+        if isinstance(request, IntroduceRequest):
+            return Introduce(
+                world.genetics,
+                world.speciation,
+                world.feeding.diet,
+                world.movement,
+                world.store,
+                world.config.cull,
+                world.config.breeding,
+                request.species_id,
+                request.count,
+                lambda: world.loop.tick_count,
                 world.rng,
             )
         if isinstance(request, FenceRequest):

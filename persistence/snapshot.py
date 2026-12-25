@@ -36,7 +36,10 @@ from core.world.interventions import Record
 # sample, and the tick each extinct species was found extinct (#317). A v9 series cannot show how
 # far a fenced group had come toward a split, and a v9 recorder cannot say whether a daughter died
 # within a generation once the window has forgotten.
-SCHEMA_VERSION = 10
+#
+# v11 added whether the player introduced a species to its line in the lineage (#164). A v10 lineage
+# could only hold real splits, but a v10 reader would count a bought species as one.
+SCHEMA_VERSION = 11
 
 # Every array the world cannot recompute. Terrain, water, the cue field and the forage field are
 # all pure functions of the config or of the state below, so storing them would be storing a
@@ -132,7 +135,13 @@ def save(world, path: Path, names: Mapping[int, str]) -> Path:
         # species exist and the ids say who belongs to each, but neither says where a species came
         # from, and nothing can recompute it. In the order the splits were made.
         "lineage": [
-            [split.species_id, split.parent_species_id, split.tick, split.founders]
+            [
+                split.species_id,
+                split.parent_species_id,
+                split.tick,
+                split.founders,
+                split.introduced,
+            ]
             for split in world.speciation.lineage.splits()
         ],
         # What the last speciation check measured (#317). It decides nothing, but without it a
@@ -195,8 +204,14 @@ def load(world, path: Path) -> dict[int, str]:
         world.species.restore(archive["species_masks"])
         world.speciation.lineage.restore(
             tuple(
-                Split(species_id=species, parent_species_id=parent, tick=tick, founders=founders)
-                for species, parent, tick, founders in meta["lineage"]
+                Split(
+                    species_id=species,
+                    parent_species_id=parent,
+                    tick=tick,
+                    founders=founders,
+                    introduced=introduced,
+                )
+                for species, parent, tick, founders, introduced in meta["lineage"]
             )
         )
         world.speciation.divergence = {

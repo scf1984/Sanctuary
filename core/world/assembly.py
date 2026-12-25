@@ -88,6 +88,7 @@ from core.entities.growth import GrowthConfig
 from core.entities.store import EntityStore
 from core.genetics.expression import GeneticsConfig
 from core.genetics.service import Genetics
+from core.genetics.breeding import BreedingConfig
 from core.genetics.speciation import Lineage, Speciation, SpeciationConfig
 from core.genetics.species import SpeciesRegistry
 from core.genetics.registry import GeneRegistry, GeneSpec
@@ -166,6 +167,7 @@ class WorldConfig:
     predation: PredationConfig
     carrion: CarrionConfig
     cull: CullConfig
+    breeding: BreedingConfig
     hydration: HydrationConfig
     cue_field: CueFieldConfig
     metabolism: MetabolismConfig

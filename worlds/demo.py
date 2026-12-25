@@ -41,6 +41,7 @@ from core.behaviour.exertion import ExertionConfig
 from core.behaviour.service import BehaviourConfig
 from core.behaviour.movement import MovementConfig
 from core.ecology.conception import ConceptionConfig
+from core.genetics.breeding import BreedingConfig
 from core.genetics.speciation import SpeciationConfig
 from core.entities.growth import GrowthConfig
 from core.ecology.cues import CueFieldConfig, ScentGenes
@@ -535,6 +536,11 @@ def demo_world_config(n_entities: int, seed: int) -> WorldConfig:
         # times in 40. A pair recovers 11 times in 40, so a guard of two would often allow a cull
         # that looks like the extinction it promised to prevent. Re-measured when a MAJOR lands.
         cull=CullConfig(survivors=20),
+        # How the player's hunters are bred (#164). The share is what the runs that showed hunters
+        # last were at. Litters of ten reached every goal in 10 to 171 generations from lines of 20
+        # to 200 animals over four grown worlds, so 500 is a stop and not a limit anything meets
+        # (docs/spikes/introduced-hunters.md).
+        breeding=BreedingConfig(meat_share=0.95, litter=10, max_generations=500),
         feeding=FeedingConfig(
             # Chosen so a *naive* founder population is viable, which is a stricter and temporary
             # requirement than it looks: nothing dies (#21) and nothing breeds (#20), so selection
