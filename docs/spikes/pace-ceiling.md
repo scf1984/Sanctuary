@@ -54,3 +54,17 @@ or both now compute that world faster than when the ceiling was set, even under 
   against 5.1, where #307 had 4 against 4.6.
 - **What would move it:** a world that settles above about 8,000 animals, or a slower machine. A
   hosted service (#37) re-measures on its own hardware.
+
+## Re-measured 2026-12-26, for #179: 4 still clears
+
+Once animals spare their kin, worlds grow larger. Same script, seeds 0-2, spreading 0.1, ticks
+3,000-10,000. Other measurements shared the machine, up to 17 processes at once, so these figures are
+under a heavier load than the ones above.
+
+| seed | living | slowest | median | fastest | slowest window at |
+|---|---|---:|---:|---:|---|
+| 0 | 6,928-10,519 | 4.8 | 5.8 | 9.6 | 8,668 living, tick 5,000 |
+| 1 | 3,843-7,506 | 5.7 | 7.3 | 15.4 | 7,485 living, tick 6,250 |
+| 2 | 4,712-7,527 | 5.4 | 8.1 | 14.1 | 7,527 living, tick 4,250 |
+
+The ceiling stays at 4, with less room than before.

@@ -300,6 +300,9 @@ by" hunger and no animal stands still merely because the drive that won has no m
     3,000–15,000 ([`docs/spikes/pace-ceiling.md`](docs/spikes/pace-ceiling.md)). Worlds of
     2,700–7,800 animals ran 5.1–26.7 ticks a second, median 11.8. The slowest window still clears 4.
     That was with six worlds timed at once on one machine, which slows every one of them.
+  - **Re-measured for #179**, once animals spared their kin and worlds grew larger again. Over ticks
+    3,000–10,000, worlds of 3,800–10,500 animals ran 4.8–15.4 ticks a second under a heavier load. 4
+    still clears, with less room.
   - **5 was not taken.** The client offers the own rate doubling up to the ceiling and then the
     ceiling itself, so 5 would only add a 5× beside 4×.
 
@@ -716,7 +719,7 @@ by" hunger and no animal stands still merely because the drive that won has no m
   the whole reason cue space exists — an arms race needs something to run from.
 
   ```
-  damage  = strike_power × (size / prey_size) × animal_share ** p     out of the victim's pool
+  damage  = strike_power × (size / prey_size) × animal_share ** p × (1 − kinship)     out of the victim's pool
   carrion = damage                                                    onto the ground it fell on
   meal    = intake_rate × size × animal_share                         grazed off that ground, later
   ```
@@ -782,6 +785,37 @@ by" hunger and no animal stands still merely because the drive that won has no m
   is **reproductive isolation**, which is #16. That is the design's own claim arriving as a
   measurement rather than an argument: a trophic pyramid needs speciation, and speciation is
   deferred until a world can be watched. Recorded on #179 rather than tuned around.
+
+  **An animal spares whoever smells like it** — the owner's decision on #179 (gate 1, option A).
+  No world had produced lasting hunters, and hunters put into one wounded each other: 200 among
+  6,000 grazers lost energy worth about half of what they ate to each other's bites. So a strike is
+  held back by `kinship`, how alike the attacker finds the victim's scent signature:
+
+  ```
+  kinship = clip((threshold − steps) / (threshold − ordinary), 0, 1)
+  ```
+
+  **It is fertility's own scale, computed in one place** (`core.genetics.speciation.likeness`): full
+  restraint where a couple is fully fertile, none where interbreeding has stopped, counted in the
+  attacker's species' mutation steps (#304). So there is no new constant, and "could breed with" and
+  "is spared by" cannot drift apart (§2.1). **Fertility adds the species gate and restraint does
+  not**, because nothing in the ecology reads a species: a mimic is spared by the hunter it smells
+  like. What it forecloses, for now, is cannibalism inside one interbreeding population. It
+  returns only between groups whose signatures have drifted apart. At a split, a typical pair across the
+  two groups already reads at the threshold, so new sister species attack each other at once.
+
+  **Measured** ([`docs/spikes/kin-restraint.md`](docs/spikes/kin-restraint.md)):
+
+  - **New worlds start far stronger**: 1,283–1,434 animals at tick 1,000 against 35–95, because
+    founders, half allocated to meat, no longer wound each other from the first tick.
+  - **It does not make hunters evolve.** A herd that smells alike cannot hunt itself, so its meat
+    share falls towards zero. Hunters have to arrive as a species of their own.
+  - **Hunters that do arrive last and hold the herd down.** 200 put into grown worlds lasted 5,000
+    ticks in three of three, against two of three without the rule, still 95% on meat. Where both
+    lasted, the world held 28–40% fewer animals with the rule.
+  - One strike pass at 100,000 animals costs 84 ms, against 34 ms.
+
+  **MAJOR** under §2.8: it moves who dies.
 
 - **Thirst is a deficit that raises the cost of living** — settled in #156, which owned it, and it
   is the last of #126's paralysed drives to get a mechanic. `Thirst` had scored since #22 with
@@ -1832,12 +1866,12 @@ by" hunger and no animal stands still merely because the drive that won has no m
 
   - **The guard promises regrowth, not mere survival.** A cull must leave enough born animals that
     the species regrows to its founding size within ten generations. On the demo world that is
-    **16**: 40 of 40 runs recovered, against 39 of 40 at 12 and 32 of 40 at 6
-    (`docs/spikes/viable-population.md`, re-measured for #330). Two would only promise the species
-    is not doomed, and a pair recovers in ten generations 14 times in 40, so a cull the game allowed
+    **20**: 120 of 120 runs recovered, against 116 of 120 at 16 and 35 of 40 at 6
+    (`docs/spikes/viable-population.md`, re-measured for #179). Two would only promise the species
+    is not doomed, and a pair recovers in ten generations 11 times in 40, so a cull the game allowed
     would often look like the extinction §2.7 forbids. The number is re-measured when a MAJOR
     lands. It was 6 after #251, and had gone stale before #327's soil spreading: with spreading off
-    the re-measurement reads the same.
+    the re-measurement reads the same. It was 16 from #330 until #179's kin restraint.
   - **The guard is a world rule** (`CullConfig.survivors`, fingerprinted), and the request carries
     no floor. A client choosing its own could send 1, and a standing policy (#33) firing during an
     absence must be held to the number a click is. `WorldInfo.cull_survivors` tells a client the

@@ -306,11 +306,20 @@ def build_world(config: WorldConfig, seed: int, debug_checks: bool = False) -> W
         store, columns, terrain, climate, water, config.hydration, barriers, wading
     )
     feeding = Feeding(store, plants, carrion, genetics, ecology, diet, genes, config.feeding)
+    speciation = Speciation(genetics, genes, config.speciation, Lineage())
     predation = Predation(
-        store, ecology, genetics, carrion, diet, genes, config.feeding, config.predation, barriers
+        store,
+        ecology,
+        genetics,
+        carrion,
+        diet,
+        genes,
+        config.feeding,
+        config.predation,
+        barriers,
+        speciation,
     )
     death = Death(store, ecology)
-    speciation = Speciation(genetics, genes, config.speciation, Lineage())
     conception = Conception(
         store, ecology, genetics, genes, config.conception, barriers, speciation
     )

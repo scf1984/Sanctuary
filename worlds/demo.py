@@ -529,12 +529,12 @@ def demo_world_config(n_entities: int, seed: int) -> WorldConfig:
             # of "is a kill worth defending", tuned as one against `intake_rate` (§2.1).
             decay_rate=0.05,
         ),
-        # Sixteen born animals: the fewest a cull may leave and still have the species regrow to
-        # the founding 200 within ten generations, in 40 of 40 runs (#28, decision 1; re-measured
-        # for #330 in docs/spikes/viable-population.md). Twelve recover 39 times in 40 and six 32
-        # times in 40. A pair recovers 14 times in 40, so a guard of two would often allow a cull
+        # Twenty born animals: the fewest a cull may leave and still have the species regrow to
+        # the founding 200 within ten generations, in 120 of 120 runs (#28, decision 1; re-measured
+        # for #179 in docs/spikes/viable-population.md). Sixteen recover 116 times in 120 and six 35
+        # times in 40. A pair recovers 11 times in 40, so a guard of two would often allow a cull
         # that looks like the extinction it promised to prevent. Re-measured when a MAJOR lands.
-        cull=CullConfig(survivors=16),
+        cull=CullConfig(survivors=20),
         feeding=FeedingConfig(
             # Chosen so a *naive* founder population is viable, which is a stricter and temporary
             # requirement than it looks: nothing dies (#21) and nothing breeds (#20), so selection

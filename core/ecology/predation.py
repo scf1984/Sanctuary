@@ -30,7 +30,7 @@ gut. Nothing in nature makes them the same number, and the split is what gives c
 source (#185) — the difference between them *is* the body left lying on the ground:
 
 ```
-damage  = strike_power × (size / prey_size) × animal_share ** p   what the prey loses
+damage  = strike_power × (size / prey_size) × animal_share ** p × (1 − kinship)   the prey loses
 carrion = damage                                                all of it, onto the ground
 ```
 
@@ -70,8 +70,11 @@ for free**, and it is the same shape #19 got from the plant field without a colu
 
 ## What this makes possible that nothing implements
 
-- **Cannibalism**, immediately and without a mechanic: you are an animal, so an animal-allocated
-  lineage eats its own kind unless something stops it. §2.5 explicitly wants that available.
+- **Restraint, and its limits.** An animal spares what smells like itself (`Speciation.kinship`),
+  on the same scale that decides who can breed. No species is read, so a mimic is spared by the
+  hunter it smells like, and a group drifting away from its parent stock stops being spared at the
+  distance where it stops being able to breed with it. Without this, 200 hunters of one species put
+  among 6,000 grazers lost over half of what they ate to each other's bites (#179).
 - **Fear with teeth.** Aversion, cue signature and camouflage have been inherited and expressed
   since #22 with nothing selecting on any of them, because nothing in the world was dangerous.
 - **A reason for `size` to rise.** Until now size only ever charged upkeep, locomotion and turning
@@ -106,6 +109,7 @@ from core.ecology.service import Ecology
 from core.entities.store import EntityStore
 from core.genetics.registry import GeneRegistry, Unit
 from core.genetics.service import Genetics
+from core.genetics.speciation import Speciation
 from core.selection import Selection
 from core.world.barriers import Barriers
 
@@ -171,6 +175,7 @@ class Predation:
         feeding: FeedingConfig,
         config: PredationConfig,
         barriers: Barriers,
+        speciation: Speciation,
     ) -> None:
         self.store = store
         # A pen protects what is in it: nothing strikes through a fence (#276).
@@ -180,6 +185,9 @@ class Predation:
         self.carrion = carrion
         self.diet = diet
         self.config = config
+        # Read for `kinship` only: who spares whom is one question with who can breed, so it is
+        # asked of the service that owns that scale and no second one exists to drift from it.
+        self.speciation = speciation
         # A body size is a bare ratio here — the attacker's against the victim's — hence
         # dimensionless. Resolved through the registry so a world declaring `size` as a length is
         # rejected at construction rather than sizing a wound in a denomination nothing could
@@ -214,16 +222,24 @@ class Predation:
         if not first.shape[0]:
             return
 
+        # What each side holds back, by how alike the two smell. Taken over the living, the same
+        # population `selection` is, because a species' ruler is a property of the species (#304).
+        # Both ways round, since the ruler is the attacker's and the two may be different species.
+        spared_second = self.speciation.kinship(first, second, selection)
+        spared_first = self.speciation.kinship(second, first, selection)
         held_first = self.store.energy[first].copy()
         held_second = self.store.energy[second].copy()
-        self._wound(first, second, held_second)
-        self._wound(second, first, held_first)
+        self._wound(first, second, held_second, spared_second)
+        self._wound(second, first, held_first, spared_first)
 
-    def _wound(self, attacker: np.ndarray, victim: np.ndarray, held: np.ndarray) -> None:
+    def _wound(
+        self, attacker: np.ndarray, victim: np.ndarray, held: np.ndarray, spared: np.ndarray
+    ) -> None:
         """One direction: `attacker[i]` takes `victim[i]` apart, onto the ground it is standing on.
 
         `held` is what the victim's pool held before this tick's strikes, which is what bounds the
-        wound — a body cannot yield more than it is.
+        wound — a body cannot yield more than it is. `spared` is `(len(attacker),) float32` in
+        [0, 1], the share of the strike held back because the victim smells like kin.
         """
         attacking = self.genetics.expressed_columns_at(attacker, self._attacker_columns)
         # Size ratio: the same jaws do less to a bigger body, so being large is a defence and not
@@ -244,7 +260,10 @@ class Predation:
         # round *above* it: `kill` would take only what the body holds while the carcass received
         # the rounded-up amount, which is meat from nowhere.
         damage = np.minimum(
-            self.config.strike_power * outmatched * self.diet.animal_efficiency(attacking[:, 1]),
+            self.config.strike_power
+            * outmatched
+            * self.diet.animal_efficiency(attacking[:, 1])
+            * (1.0 - spared),
             held,
         )
 

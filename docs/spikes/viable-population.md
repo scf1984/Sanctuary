@@ -4,9 +4,36 @@ Measured for #29, under the decision recorded there on 2026-11-06: **a viable br
 calibrated offline by simulation**, and the measured number ships with the rule version. #28's cull
 guard reads the same number.
 
-> **Superseded in part, three times.** The newest section, directly below, re-measures for #330 on
-> 2026-11-30. It is the one #29 and #28 should read. The earlier sections follow it unchanged, because
+> **Superseded in part, four times.** The newest section, directly below, re-measures for #179 on
+> 2026-12-26. It is the one #29 and #28 should read. The earlier sections follow it unchanged, because
 > each comparison is the evidence for what one change did.
+
+## Re-measured 2026-12-26, for #179: the guard is 20
+
+After animals began sparing whoever smells like them. Same bench and definitions, sources grown for
+5,000 ticks: 6,652, 7,007 and 8,147 born animals for seeds 1-3, generation time 82-117 ticks.
+
+| n | runs | recovered | stalled | P(recover) | 95% CI |
+|---:|---:|---:|---:|---:|---|
+| 2 | 40 | 11 | 29 | 0.28 | [0.16, 0.43] |
+| 3 | 40 | 21 | 19 | 0.53 | [0.37, 0.67] |
+| 4 | 40 | 28 | 12 | 0.70 | [0.55, 0.82] |
+| 6 | 40 | 35 | 5 | 0.88 | [0.74, 0.95] |
+| 8 | 40 | 33 | 7 | 0.82 | [0.68, 0.91] |
+| 12 | 40 | 39 | 1 | 0.97 | [0.87, 1.00] |
+| 16 | 120 | 116 | 4 | 0.97 | [0.92, 0.99] |
+| 20 | 120 | 120 | 0 | 1.00 | [0.97, 1.00] |
+| 24 | 120 | 120 | 0 | 1.00 | [0.97, 1.00] |
+| 32-200 | 40 each | 40 | 0 | 1.00 | [0.91, 1.00] |
+
+**Cull guard (#28): 20**, the smallest n at which every run recovered within ten generations.
+
+The first sweep, 40 runs per n, had 16 failing twice, so 16, 20 and 24 were run 120 times each. Ten
+generations is 970 ticks here against 1,170 last time, because generations are shorter. At twelve
+generations (about 1,170 ticks) 16 still fails twice in 120 and 20 never does.
+
+**This does not show that sparing kin made recovery harder.** 40 of 40 last time and 116 of 120 now
+are within each other's intervals. More runs found failures at 16 that 40 could have missed.
 
 ## Re-measured 2026-11-30, for #330: the guard is 16
 

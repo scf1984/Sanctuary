@@ -21,6 +21,7 @@ from core.ecology.service import Ecology
 from core.entities.store import EntityStore
 from core.genetics.expression import GeneticsConfig
 from core.genetics.service import Genetics
+from core.genetics.speciation import Lineage, Speciation, SpeciationConfig
 from core.genetics.species import SpeciesRegistry
 from core.selection import Selection
 from core.services import ColumnRegistry
@@ -31,7 +32,14 @@ from core.world.terrain import Terrain
 from core.world.water import Water
 from tests.support.genes import gene_registry
 
-GENE_NAMES = ("size", "diet_animal_derived", "mutability", "heat_tolerance", "cold_tolerance")
+GENE_NAMES = (
+    "size",
+    "diet_animal_derived",
+    "mutability",
+    "heat_tolerance",
+    "cold_tolerance",
+    "signature_0",
+)
 GENE_REGISTRY = gene_registry(GENE_NAMES, {"heat_tolerance": 1.0, "cold_tolerance": 1.0})
 PLANTS_CONFIG = PlantsConfig(
     solar_constant=10.0,
@@ -108,10 +116,27 @@ class World:
             FEEDING_CONFIG,
             PredationConfig(strike_range=strike_range, strike_power=strike_power),
             self.barriers,
+            Speciation(
+                self.genetics,
+                GENE_REGISTRY,
+                SpeciationConfig(
+                    distance_genes=("signature_0",),
+                    ordinary=2.0,
+                    threshold=4.0,
+                    min_founders=2,
+                    every_n_ticks=1,
+                ),
+                Lineage(),
+            ),
         )
 
     def spawn(self, *animals):
-        """One entity per (x, y, flesh, size, energy) dict; returns their Selection."""
+        """One entity per (x, y, flesh, size, energy, scent, species) dict; returns their Selection.
+
+        Each smells nothing like the others unless it says so: with no `scent` its signature is its
+        place in the list, and a `mutability` of 0.1 makes one apart ten mutation steps, well past
+        the four at which nobody is spared.
+        """
         n = len(animals)
         genes = np.zeros((n, len(GENE_NAMES)), dtype=np.float32)
         for i, a in enumerate(animals):
@@ -119,6 +144,8 @@ class World:
             # The allocation is read on [0, 1] through a logistic, which never reaches its ends, so
             # "pure herbivore" is a large negative stored value rather than a zero.
             genes[i, GENE_NAMES.index("diet_animal_derived")] = a.get("flesh", -20.0)
+            genes[i, GENE_NAMES.index("signature_0")] = a.get("scent", float(i))
+            genes[i, GENE_NAMES.index("mutability")] = 0.1
         ids = self.store.allocate(
             n,
             x=np.array([a["x"] for a in animals], dtype=np.float32),
@@ -127,7 +154,7 @@ class World:
             energy=np.array(
                 [a.get("energy", 100.0) for a in animals], dtype=np.float32
             ),
-            species_id=np.full(n, self.species_id, dtype=np.int32),
+            species_id=np.array([a.get("species", self.species_id) for a in animals], dtype=np.int32),
             genes=genes,
         )
         rows = [self.store._id_to_row[i] for i in ids.tolist()]
@@ -238,6 +265,43 @@ class TestSizeIsADefence:
         assert large.carrion.mass.sum() == pytest.approx(
             small.carrion.mass.sum() * 0.25, rel=0.02
         )
+
+
+class TestAnAnimalSparesItsOwnKind:
+    """Kin is read off smell, on the scale that decides who can breed (§2.5, #16): full restraint
+    where a couple is fully fertile, none where interbreeding has stopped."""
+
+    def wound(self, scent, **victim):
+        world = World(strike_power=50.0)
+        world.strike(
+            world.spawn(
+                {"x": 5.0, "y": 5.0, "flesh": CARNIVORE, "scent": 0.0},
+                {"x": 5.2, "y": 5.0, "scent": scent, **victim},
+            )
+        )
+        return world.carrion.mass.sum()
+
+    def test_two_that_smell_alike_do_not_wound_each_other(self):
+        assert self.wound(scent=0.0) == 0.0
+        # Two mutation steps of 0.1: the edge of an ordinary pair within one population.
+        assert self.wound(scent=0.19) == 0.0
+
+    def test_restraint_fades_as_they_smell_less_alike(self):
+        assert self.wound(scent=0.3) == pytest.approx(25.0, rel=0.01)
+        assert self.wound(scent=0.4) == pytest.approx(50.0, rel=0.01)
+        assert self.wound(scent=-5.0) == pytest.approx(50.0, rel=0.01)
+
+    def test_it_reads_the_smell_and_never_the_species(self):
+        """Mimicry stays free: a harmless stranger that smells like the hunter is spared by it."""
+        world = World(strike_power=50.0)
+        other = world.species.derive(world.species_id)
+        world.strike(
+            world.spawn(
+                {"x": 5.0, "y": 5.0, "flesh": CARNIVORE, "scent": 0.0},
+                {"x": 5.2, "y": 5.0, "scent": 0.0, "species": other},
+            )
+        )
+        assert world.carrion.mass.sum() == 0.0
 
 
 class TestContactIsWhatDecides:
