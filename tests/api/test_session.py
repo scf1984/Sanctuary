@@ -249,7 +249,22 @@ class TestFieldReferences:
         session = session_on(founders=12, seed=1)
 
         for layer in api.FIELD_LAYERS:
-            assert session.field(layer).reference > 0.0
+            view = session.field(layer)
+            assert view.reference > view.low
+
+    def test_temperature_runs_from_the_coolest_to_the_hottest_of_the_year(self):
+        """Zero means nothing for a temperature, so its scale needs a low end of its own, and a
+        fixed one, or summer and winter would be drawn alike."""
+        session = session_on(founders=12, seed=1)
+        climate = session._world.climate
+        view = session.field("temperature")
+        year = session._world.config.climate.seasons.year_length
+        summer_and_winter = [climate.field_at(year // 4), climate.field_at(3 * year // 4)]
+
+        assert view.low <= min(field.min() for field in summer_and_winter) + 1.0
+        assert view.reference >= max(field.max() for field in summer_and_winter) - 1.0
+        climate.advance_to(year // 2)
+        assert session.field("temperature").low == view.low
 
 
 class TestField:
@@ -261,6 +276,17 @@ class TestField:
 
         assert np.array_equal(session.field("carrion").values.to_numpy(), world.carrion.mass)
         assert np.array_equal(session.field("biomass").values.to_numpy(), world.plants.biomass)
+
+    def test_the_scent_layer_is_the_strength_of_the_whole_reading(self):
+        """Whatever it smells of: one channel of eight means nothing alone (§2.5)."""
+        session = session_on(founders=12, seed=1)
+        air = session._world.scent.field.concentration
+        air[:] = 0.0
+        air[0, 2, 2], air[5, 2, 2] = 3.0, -4.0
+
+        scent = session.field("scent").values.to_numpy()
+        assert scent[2, 2] == pytest.approx(5.0)
+        assert scent.sum() == pytest.approx(5.0)
 
     def test_an_unknown_layer_is_refused(self):
         with pytest.raises(ValueError, match="unknown field"):

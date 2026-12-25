@@ -24,8 +24,8 @@ founding flags, such as `--seed`.
 ## Look around
 
 **Explore** opens the population charts, trait histograms, the species map and one animal. Click an
-animal to follow it. **Ground**, bottom left, tints the map by grass, meat, soil, moisture or growth
-potential. A cross marks where an animal just died.
+animal to follow it. Untick **animals** to see the ground under a crowd. **Show**, bottom left, tints the map by one of the world's fields: the ground (grass, meat, soil, height),
+the climate and water, or what animals sense (scent, and the pull of grass, meat and water). A cross marks where an animal just died.
 
 ## Record a playtest
 

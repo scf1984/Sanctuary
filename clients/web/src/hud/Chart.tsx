@@ -14,7 +14,7 @@ export interface Series {
   readonly values: readonly number[];
 }
 
-const short = (n: number) =>
+export const compact = (n: number) =>
   n.toLocaleString("en-US", { notation: n >= 10_000 ? "compact" : "standard", maximumFractionDigits: n >= 100 ? 0 : 1 });
 
 export function Chart({ title, ticks, series }: { title: string; ticks: readonly number[]; series: readonly Series[] }) {
@@ -33,7 +33,7 @@ export function Chart({ title, ticks, series }: { title: string; ticks: readonly
         {series.map((s) => (
           <span key={s.label}>
             {series.length > 1 && <i style={{ background: s.color }} />}
-            <strong>{short(s.values[at] ?? 0)}</strong> {s.label}
+            <strong>{compact(s.values[at] ?? 0)}</strong> {s.label}
           </span>
         ))}
       </p>
@@ -46,7 +46,7 @@ export function Chart({ title, ticks, series }: { title: string; ticks: readonly
         }}
         onPointerLeave={() => setHover(null)}
         role="img"
-        aria-label={`${title} over the recorded history, up to ${short(peak)}`}
+        aria-label={`${title} over the recorded history, up to ${compact(peak)}`}
       >
         <line className="base" x1={0} x2={WIDTH} y1={HEIGHT - 0.5} y2={HEIGHT - 0.5} />
         {series.map((s) => (
@@ -56,7 +56,7 @@ export function Chart({ title, ticks, series }: { title: string; ticks: readonly
       </svg>
       <div className="ends">
         <span>{simTime(ticks[0] as number)}</span>
-        <span>highest {short(peak)}</span>
+        <span>highest {compact(peak)}</span>
       </div>
     </figure>
   );

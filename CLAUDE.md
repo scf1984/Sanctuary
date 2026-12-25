@@ -2277,8 +2277,8 @@ frame needs because the world lists animals in row order and that order shifts a
 
 **The game client's Explore panel shows what the world already knows** (#369, from the owner's first
 playtest): the recorded population, births and deaths, a histogram per trait, the species map, and
-one followed animal. The ground can be tinted by any world field. Looking is free (#151). Three
-rules hold for it:
+one followed animal. The map can be tinted by any world field: the ground, the climate, and what
+animals sense. Looking is free (#151). Four rules hold for it:
 
 - **Histograms and the species map are reduced by `Session`, never in the client** (§4). Both read
   the heritable phenotype, as the recorded means do (#239), so an ageing population does not read as
@@ -2286,6 +2286,10 @@ rules hold for it:
 - **The species map is the space splits are decided in**: the scent signatures, in mutation steps,
   with the two groups from `propose`, which the split check itself runs. It flattens eight
   dimensions to two and says how much that keeps, because groups that overlap in it may be apart.
+- **A layer's scale has two fixed ends** (`FieldView.low` and `reference`), because zero means
+  nothing for a temperature or a height. Temperature runs between the coolest and hottest the world
+  gets in its first year, read off the derived sky (§2.6). The scent layer shows how much animal
+  smell hangs in the air, not what it smells of: a cue channel means nothing on its own (§2.5).
 - **A death is marked where the animal was last seen, and its cause is not shown**, because none is
   recorded. An attack on the same tick is not a cause: strikes land on every touching pair, however
   weakly. Counted that way 74–85% of deaths looked like attacks, while attacks that took an

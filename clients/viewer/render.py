@@ -49,6 +49,14 @@ _LAYER_COLORS = {
     "soil_nutrients": np.array([190.0, 70.0, 200.0]),  # violet, used by nothing else
     "moisture": np.array([40.0, 210.0, 210.0]),  # cyan, against water's deep blue
     "potential_growth": np.array([245.0, 180.0, 40.0]),  # amber
+    "elevation": np.array([240.0, 240.0, 235.0]),  # near-white, as high ground already reads
+    "water_depth": np.array([60.0, 120.0, 255.0]),  # blue, the colour standing water already has
+    "temperature": np.array([255.0, 90.0, 40.0]),  # hot orange-red
+    "scent": np.array([255.0, 120.0, 210.0]),  # pink
+    # What is sensed from afar takes a paler step of the hue of what is there.
+    "forage_reach": np.array([190.0, 240.0, 130.0]),
+    "carrion_scent": np.array([245.0, 150.0, 140.0]),
+    "water_reach": np.array([130.0, 180.0, 255.0]),
 }
 
 FIELD_LAYERS: tuple[str, ...] = api.FIELD_LAYERS
@@ -212,7 +220,10 @@ def field_overlay(base_rgb: np.ndarray, view: api.FieldView) -> np.ndarray:
     """`base_rgb` with one world field blended in, tinted by its layer and scaled by the reference
     the world reported for it. The scale is never measured here (see `apply_field_overlay`)."""
     return apply_field_overlay(
-        base_rgb, view.values.to_numpy(), view.reference, _LAYER_COLORS[view.layer]
+        base_rgb,
+        view.values.to_numpy() - view.low,
+        view.reference - view.low,
+        _LAYER_COLORS[view.layer],
     )
 
 

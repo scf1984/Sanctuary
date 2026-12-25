@@ -210,8 +210,8 @@ class TestFieldOverlay:
         base = np.zeros((1, 1, 3), dtype=np.uint8)
         values = Column.of(np.ones((1, 1)))
 
-        biomass = field_overlay(base, FieldView("biomass", values, 1.0))
-        carrion = field_overlay(base, FieldView("carrion", values, 1.0))
+        biomass = field_overlay(base, FieldView("biomass", values, 0.0, 1.0))
+        carrion = field_overlay(base, FieldView("carrion", values, 0.0, 1.0))
 
         assert not np.array_equal(biomass, carrion)
 

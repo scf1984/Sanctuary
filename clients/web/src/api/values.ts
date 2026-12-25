@@ -81,6 +81,7 @@ export interface FieldView {
   readonly $type: "FieldView";
   readonly layer: string;
   readonly values: Column;
+  readonly low: number;
   readonly reference: number;
 }
 

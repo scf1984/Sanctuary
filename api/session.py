@@ -18,7 +18,7 @@ appears here (§8.2).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional, cast
+from typing import Callable, Optional, cast
 
 import numpy as np
 
@@ -57,17 +57,27 @@ from metrics import MetricHistory
 from persistence import SnapshotError, load, save
 from worlds import SCENARIOS, WORLDS, Scenario, build_named_world, scenario_named
 
-# Where each layer's grid lives on an assembled world: `(service attribute, field attribute)`. One
-# table rather than a naming convention, because the fields genuinely live on different services,
-# and `getattr(plants, layer)` stopped being true the moment a layer came from `Carrion`. It is
+# How each layer is read off an assembled world. One table, because the fields live on different
+# services and the scent is a reduction of eight channels rather than a stored grid. It is
 # consulted by `field`, and `FIELD_LAYERS` is derived from it, so a layer cannot be offered with
 # nothing behind it.
-_LAYER_SOURCE = {
-    "biomass": ("plants", "biomass"),
-    "carrion": ("carrion", "mass"),
-    "soil_nutrients": ("plants", "soil_nutrients"),
-    "moisture": ("plants", "moisture"),
-    "potential_growth": ("plants", "potential_growth"),
+_LAYER_SOURCE: dict[str, Callable[[World], np.ndarray]] = {
+    "biomass": lambda world: world.plants.biomass,
+    "carrion": lambda world: world.carrion.mass,
+    "soil_nutrients": lambda world: world.plants.soil_nutrients,
+    "moisture": lambda world: world.plants.moisture,
+    "potential_growth": lambda world: world.plants.potential_growth,
+    "elevation": lambda world: world.terrain.heights,
+    "water_depth": lambda world: world.water.depth,
+    "temperature": lambda world: world.climate.temperature,
+    # How much animal smell hangs in each cell, whatever it smells of: the length of the reading
+    # across cue channels. One channel alone means nothing (§2.5), so none is offered by itself.
+    "scent": lambda world: np.linalg.norm(world.scent.field.concentration, axis=0),
+    # What the hungry and the thirsty steer by, which is not where the food and water are but how
+    # much of it is within reach over this ground.
+    "forage_reach": lambda world: world.plants.forage,
+    "carrion_scent": lambda world: world.carrion.scent,
+    "water_reach": lambda world: world.hydration.reachable,
 }
 
 FIELD_LAYERS: tuple[str, ...] = tuple(_LAYER_SOURCE)
@@ -81,6 +91,9 @@ NAME_LIMIT = 40
 sent with every species list, so an unbounded one is a payload a typo could make megabytes long.
 Forty fits a row of the lineage list."""
 
+
+_YEAR_SAMPLES = 24
+"""How many moments of the year the temperature scale is read at: about one per weather change."""
 
 TRAIT_BINS = 24
 """How many bins a trait's histogram has. Enough to show two humps in a species about to split, and
@@ -143,8 +156,8 @@ class Session:
         self._scenario_name = scenario_name
         self._scenario = scenario
         # Fixed for the session, deliberately: a ramp that rescales itself hides the slow decline a
-        # field overlay exists to show. See `_layer_references`.
-        self._references = _layer_references(world)
+        # field overlay exists to show. See `_layer_scales`.
+        self._scales = _layer_scales(world)
         # What the player has called each species (#314). Kept here, beside the world and never in
         # `core/`, because a name is presentation and nothing that decides an outcome may read it.
         # Saved with the snapshot, so a restore brings back names and lineage from one moment.
@@ -277,11 +290,13 @@ class Session:
 
     def field(self, layer: str) -> FieldView:
         try:
-            service, attribute = _LAYER_SOURCE[layer]
+            source = _LAYER_SOURCE[layer]
         except KeyError:
             raise ValueError(f"unknown field {layer!r}; expected one of {FIELD_LAYERS}") from None
-        grid = getattr(getattr(self._world, service), attribute)
-        return FieldView(layer=layer, values=Column.of(grid), reference=self._references[layer])
+        low, reference = self._scales[layer]
+        return FieldView(
+            layer=layer, values=Column.of(source(self._world)), low=low, reference=reference
+        )
 
     def barriers(self) -> BarrierView:
         barriers = self._world.barriers
@@ -571,8 +586,8 @@ class Session:
         raise TypeError(f"not a request this world understands: {request!r}")
 
 
-def _layer_references(world: World) -> dict[str, float]:
-    """The value at which each layer reads as full, in that layer's own unit (§3.3).
+def _layer_scales(world: World) -> dict[str, tuple[float, float]]:
+    """Where each layer reads as empty and as full, in that layer's own unit (§3.3).
 
     Computed once, when the session opens, and held for its life, because a scale that moves hides
     change. Each one means something ecological rather than "the largest value seen so far":
@@ -588,6 +603,13 @@ def _layer_references(world: World) -> dict[str, float]:
     - `potential_growth`: its own maximum at the tick the session opened. It follows the season
       since #159, so a warmer season reads past 1.0, which is the change the fixed scale is there
       to show.
+    - `elevation`, `water_depth`: the world's own lowest and highest. Neither ever changes.
+    - `temperature`: the coolest and hottest any cell gets in the world's first year. Weather is a
+      function of the tick (§2.6), so the year can be read without living it.
+    - `scent`: `FearConfig.saturation`, the reading at which a nose of acuity 1 cannot miss it.
+    - `forage_reach`: the `biomass` scale, since it is that crop spread out.
+    - `carrion_scent`: what one full strike smells of to an animal standing on it.
+    - `water_reach`: its own maximum, since water never moves.
     """
     plants = world.plants
     light_ceiling = float(plants.potential_growth.max())
@@ -600,10 +622,34 @@ def _layer_references(world: World) -> dict[str, float]:
         raise ValueError(
             "initial_soil_nutrients is zero, so a soil ramp has nothing to normalise against"
         )
+    crop = light_ceiling / plants.config.senescence_rate
+    strike = float(world.config.predation.strike_power)
+    heights = world.terrain.heights
+    kill = np.zeros(heights.shape, dtype=np.float32)
+    kill[heights.shape[0] // 2, heights.shape[1] // 2] = strike
+    year = world.config.climate.seasons.year_length if world.config.climate.seasons else 1
+    temperatures = [
+        world.climate.field_at(tick) for tick in range(0, year, max(1, year // _YEAR_SAMPLES))
+    ]
     return {
-        "biomass": light_ceiling / plants.config.senescence_rate,
-        "carrion": float(world.config.predation.strike_power),
-        "soil_nutrients": float(plants.config.initial_soil_nutrients),
-        "moisture": 1.0,
-        "potential_growth": light_ceiling,
+        "biomass": (0.0, crop),
+        "carrion": (0.0, strike),
+        "soil_nutrients": (0.0, float(plants.config.initial_soil_nutrients)),
+        "moisture": (0.0, 1.0),
+        "potential_growth": (0.0, light_ceiling),
+        "elevation": _span(heights.min(), heights.max()),
+        "water_depth": _span(0.0, world.water.depth.max()),
+        "temperature": _span(
+            min(field.min() for field in temperatures), max(field.max() for field in temperatures)
+        ),
+        "scent": (0.0, float(world.config.fear.saturation)),
+        "forage_reach": (0.0, crop),
+        "carrion_scent": (0.0, float(plants.forage_diffusion.spread(kill).max())),
+        "water_reach": _span(0.0, world.hydration.reachable.max()),
     }
+
+
+def _span(low: float, high: float) -> tuple[float, float]:
+    """A scale from `low` to `high`, or one unit wide where a world is flat or has no water: every
+    cell then reads empty, which is true, rather than dividing by zero."""
+    return float(low), float(high) if high > low else float(low) + 1.0

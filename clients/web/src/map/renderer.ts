@@ -141,13 +141,19 @@ export class MapRenderer {
     if (view === null) return;
     const layer = LAYERS[view.layer];
     if (layer === undefined) throw new Error(`no tint for the field ${view.layer}`);
-    this.layer = gridSprite(layerPixels(view, layer.color), this.world.cell_size);
+    this.layer = gridSprite(layerPixels(view, layer), this.world.cell_size);
     this.ground.addChild(this.layer);
+  }
+
+  /** Hide the animals, to see the ground under a crowd. A hidden animal cannot be clicked. */
+  setAnimals(shown: boolean): void {
+    this.casing.visible = shown;
+    this.fill.visible = shown;
   }
 
   /** The animal drawn nearest a screen point, by id, or null if none is close. */
   pick(px: number, py: number): number | null {
-    if (this.pairing === null) return null;
+    if (this.pairing === null || !this.fill.visible) return null;
     const { left, top, scale } = this.camera;
     const { ids } = this.pairing.next;
     let best: number | null = null;

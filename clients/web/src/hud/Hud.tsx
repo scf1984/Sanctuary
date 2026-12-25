@@ -6,9 +6,10 @@ import type { ReactNode } from "react";
 import type { FenceRequest, Pace, Progress, Quote, ScenarioReport, SpeciesReport, Status, WorldInfo } from "../api/values";
 import type { Tool } from "../Game";
 import type { HintId } from "../world/onboarding";
+import { compact } from "./Chart";
 import { GoalPanel, Hint, HINT_TEXT } from "./Goal";
 import { SPECIES_MODE } from "../map/colours";
-import { LAYERS } from "../map/layers";
+import { LAYERS, LAYER_GROUPS, gradient } from "../map/layers";
 import { CONDITION_RAMP, FENCE, hex } from "../map/palette";
 import { simTime } from "../world/clock";
 import { paceLabel } from "../world/pace";
@@ -45,7 +46,11 @@ interface Props {
   onExplore: () => void;
   /** The field the ground is tinted by, or null for bare terrain. */
   layer: string | null;
+  /** The ends of the shown layer's scale, once it has been read. */
+  layerScale: { low: number; high: number } | null;
   onLayer: (layer: string | null) => void;
+  showAnimals: boolean;
+  onShowAnimals: (shown: boolean) => void;
   showDeaths: boolean;
   onShowDeaths: (show: boolean) => void;
   draft: FenceRequest | null;
@@ -184,21 +189,36 @@ export function Hud(props: Props) {
           </>
         )}
         <label className="ground">
-          Ground
+          Show
           <select value={props.layer ?? ""} onChange={(event) => props.onLayer(event.target.value === "" ? null : event.target.value)}>
             <option value="">Terrain</option>
-            {world.field_layers.map((layer) => (
-              <option key={layer} value={layer}>
-                {LAYERS[layer]?.label ?? layer}
-              </option>
+            {LAYER_GROUPS.map((group) => (
+              <optgroup key={group} label={group}>
+                {world.field_layers
+                  .filter((layer) => LAYERS[layer]?.group === group)
+                  .map((layer) => (
+                    <option key={layer} value={layer}>
+                      {LAYERS[layer]!.label}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </label>
         {props.layer !== null && LAYERS[props.layer] !== undefined && (
-          <p className="help">
-            <span className="swatch" style={{ background: hex(LAYERS[props.layer]!.color), height: 10 }} /> {LAYERS[props.layer]!.help}
-          </p>
+          <>
+            <div className="layer-scale" style={{ backgroundImage: gradient(LAYERS[props.layer]!) }} />
+            <div className="ramp-labels">
+              <span>{props.layerScale === null ? "" : compact(props.layerScale.low)}</span>
+              <span>{props.layerScale === null ? "" : compact(props.layerScale.high)}</span>
+            </div>
+            <p className="help">{LAYERS[props.layer]!.help}</p>
+          </>
         )}
+        <label className="ground">
+          <input type="checkbox" checked={props.showAnimals} onChange={(event) => props.onShowAnimals(event.target.checked)} />
+          <span>animals</span>
+        </label>
         <label className="ground">
           <input type="checkbox" checked={props.showDeaths} onChange={(event) => props.onShowDeaths(event.target.checked)} />
           <span>
