@@ -335,22 +335,40 @@ def interbreeding_probability(
     species_step: (n_species,) float64, indexed by species id: `species_mutation_step` over the
         population the couples were drawn from.
     """
+    # A cross-species couple is refused here whatever it reads, so a's species is as good a ruler
+    # as any for it.
+    same_species = genetics.species_ids_at(a) == genetics.species_ids_at(b)
+    alike = likeness(genetics, a, b, ordinary, threshold, columns, species_step)
+    return np.where(same_species, alike, np.float32(0.0))
+
+
+def likeness(
+    genetics: Genetics,
+    a: np.ndarray,
+    b: np.ndarray,
+    ordinary: float,
+    threshold: float,
+    columns: np.ndarray,
+    species_step: np.ndarray,
+) -> np.ndarray:
+    """(len(a),) float32 in [0, 1]: how alike each a[i] finds the paired b[i], whatever its species.
+
+    1 up to `ordinary` mutation steps apart, falling linearly to 0 at `threshold`, counted in the
+    step of **a's** species: a is the one judging. The scale is the one fertility reads, and it is
+    computed only here, so "could breed with" and "is spared by" (#179) cannot drift apart. Fertility
+    adds the species gate; restraint does not, because nothing in the ecology reads a species (§2.5).
+    Arguments as `interbreeding_probability`.
+    """
     if not 0.0 <= ordinary < threshold:
         raise ValueError(
             f"need 0 <= ordinary < threshold, got ordinary {ordinary} and threshold {threshold}"
         )
-
     distance = between(genetics, a, b, columns).astype(np.float64)
-    species_a = genetics.species_ids_at(a)
-    same_species = species_a == genetics.species_ids_at(b)
-    # A cross-species couple is refused below whatever it reads, so a's species is as good a ruler
-    # as any for it.
-    step = species_step[species_a]
+    step = species_step[genetics.species_ids_at(a)]
     steps = np.divide(
         distance, step, out=np.where(distance > 0.0, np.inf, 0.0), where=step > 0.0
     )
-    compatibility = np.clip((threshold - steps) / (threshold - ordinary), 0.0, 1.0)
-    return np.where(same_species, compatibility, 0.0).astype(np.float32)
+    return np.clip((threshold - steps) / (threshold - ordinary), 0.0, 1.0).astype(np.float32)
 
 
 @dataclass(frozen=True)
@@ -463,6 +481,19 @@ class Speciation:
         """`interbreeding_probability` at this world's threshold, over its distance genes, with
         each species' step read over `population`, the breeders the couples were drawn from."""
         return interbreeding_probability(
+            self.genetics,
+            a,
+            b,
+            self.config.ordinary,
+            self.config.threshold,
+            self.columns,
+            species_mutation_step(self.genetics, population),
+        )
+
+    def kinship(self, a: np.ndarray, b: np.ndarray, population: Selection) -> np.ndarray:
+        """`likeness` at this world's threshold, over its distance genes: how far each a[i] takes
+        the paired b[i] for its own kind. `Predation` holds a strike back by it (#179)."""
+        return likeness(
             self.genetics,
             a,
             b,

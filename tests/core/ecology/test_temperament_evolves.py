@@ -111,22 +111,25 @@ class TestOnlyASteeringDriveCanChangeTheChoice:
         world.behaviour.choose(population, np.random.default_rng(seed))
         return world.store.choice_heading[population.to_mask()].copy()
 
-    def test_a_drive_that_detects_almost_nothing_cannot_change_the_decision(self):
-        """Ten times the weight, identical headings.
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_a_drive_that_detects_almost_nothing_barely_changes_the_decision(self, seed):
+        """Ten times the weight, and all but one animal in a hundred or so keep their heading.
 
         **Fear is here because of this world, no longer because of its encoding.** It was flat by
         construction until #265 gave it relative safety. Now it has a direction, but at tick 120 on
         the demo world almost no animal detects anything, and those that do read barely above the
-        threshold, so even ten times the weight moves no heading in any of five seeds
-        (docs/spikes/fear-direction.md). If this fails, fear has started steering here: it belongs
-        in the control group below, and the spike's finding is out of date.
+        threshold (docs/spikes/fear-direction.md). It moved no heading in any of five seeds until
+        kin were spared (#179). Worlds then held 131-158 animals at this tick rather than 98-116,
+        and the closer crowd moves one animal in two of the five. If this fails, fear has started
+        steering here: it belongs in the control group below, and the spike's finding is out of date.
 
         **Thirst used to be in this list and is not any more** — #156 gave it a hydration deficit
         to score and a diffused water field to steer by, so it crossed from neutral to selected.
         That crossing is the whole of that issue expressed as a test, which is why this parametrize
         was split rather than shortened: a drive graduating from one class to the other is the
         thing worth recording, and a deleted parameter would have recorded nothing."""
-        np.testing.assert_array_equal(self.chosen(0), self.chosen(0, 10.0, "fear_weight"))
+        moved = self.chosen(seed) != self.chosen(seed, 10.0, "fear_weight")
+        assert moved.mean() < 0.02
 
     @pytest.mark.parametrize("steering", ["hunger_weight", "thirst_weight"])
     def test_a_steering_drives_weight_does_change_it(self, steering):

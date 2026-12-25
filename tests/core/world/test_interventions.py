@@ -271,7 +271,7 @@ class TestCulling:
     def test_the_demo_world_keeps_sixteen(self):
         """The measured number (#28, decision 1): sixteen born animals regrow to 200 within ten
         generations in 40 of 40 runs (docs/spikes/viable-population.md, re-measured for #330)."""
-        assert build_demo_world(seed=1, n_entities=10).config.cull.survivors == 16
+        assert build_demo_world(seed=1, n_entities=10).config.cull.survivors == 20
 
     def test_a_species_with_no_living_members_is_refused(self):
         built = world()

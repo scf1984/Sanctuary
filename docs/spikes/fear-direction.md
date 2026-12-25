@@ -104,7 +104,9 @@ The late-run maximum is 0.4% of all choices (seed 1). Master is 0 throughout.
   is not measured here.
 
 `tests/core/ecology/test_temperament_evolves.py` records the same finding mechanically: at tick
-120, ten times the fear weight changes no heading in any of five seeds.
+120, ten times the fear weight changes no heading in any of five seeds. Since kin are spared (#179)
+the same worlds hold 131-158 animals at that tick rather than 98-116, and it changes one heading in
+two of the five.
 
 ## 5. Cost: +210 ms per `choose()` at 100,000 animals
 
