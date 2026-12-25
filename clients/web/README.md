@@ -31,8 +31,8 @@ python -m clients.record http://127.0.0.1:8765 --out saves/playtest-ann
 
 It writes `record-<tick>.json` and prints a summary to paste into #292.
 
-- **Never run it just before a player returns.** Any request pays the ticks the world owes, so the
-  player would not see the catch-up.
+- **With no game page open, it records the world as of its last wake,** up to an hour ago. It does
+  not make the world catch up, so a returning player still sees that happen.
 - **Between sessions a day apart, run it about 10 hours after the first one too.** The world keeps
   its last 40,000 ticks of metrics, about 11 hours at the live rate, and older ones are gone. The
   summary says which ticks each recording covers.
