@@ -83,7 +83,7 @@ export function Hud(props: Props) {
   return (
     <>
       <header className="bar">
-        <span className="title">{world.name}</span>
+        <span className="title wide">{world.name}</span>
         {status !== null && (
           <>
             <span title={`tick ${number(status.tick)}: one tick is one sim-minute`}>{simTime(status.tick)}</span>
@@ -143,14 +143,15 @@ export function Hud(props: Props) {
           <button onClick={props.onFit} title="show the whole world">
             Fit
           </button>
-          <button className={props.exploring ? "active" : ""} onClick={props.onExplore} title="population, traits, species map and one animal">
+          <button className={`explore-open ${props.exploring ? "active" : ""}`} onClick={props.onExplore} title="population, traits, species map and one animal">
             Explore
           </button>
         </div>
         {props.hint === "fence" && bubble(props, "fence")}
         {props.tool === "fence" && props.pending === null && (
           <p className="hint">
-            Drag a box to fence it in. Whoever is inside stays inside. Right-drag pans.
+            Drag a box to fence it in. Whoever is inside stays inside. <span className="by-mouse">Right-drag pans.</span>
+            <span className="by-touch">Two fingers pan and zoom.</span>
           </p>
         )}
         {(props.draft !== null || props.pending !== null) && <Price quote={props.quote} balance={props.balance} />}
