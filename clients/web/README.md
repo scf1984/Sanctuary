@@ -21,6 +21,22 @@ founded, so later runs on the same `--state` need only that flag. Asking an exis
 a different scenario is refused. `python -m service --help` lists the scenarios and the other
 founding flags, such as `--seed`.
 
+## Record a playtest
+
+At the end of a session, with the service still running, from the repository root:
+
+```sh
+python -m clients.record http://127.0.0.1:8765 --out saves/playtest-ann
+```
+
+It writes `record-<tick>.json` and prints a summary to paste into #292.
+
+- **Never run it just before a player returns.** Any request pays the ticks the world owes, so the
+  player would not see the catch-up.
+- **Between sessions a day apart, run it about 10 hours after the first one too.** The world keeps
+  its last 40,000 ticks of metrics, about 11 hours at the live rate, and older ones are gone. The
+  summary says which ticks each recording covers.
+
 ## Develop
 
 Run the service as above, then in another terminal:
