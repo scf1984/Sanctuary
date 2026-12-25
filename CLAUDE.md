@@ -283,8 +283,8 @@ by" hunger and no animal stands still merely because the drive that won has no m
     service refuses `POST /pace` unless an event stream is open. When the last one closes, or the
     service stops, the world's own rate resumes at that moment. A restart is unwatched, so it
     resumes the own rate too: a hard kill mid-pause resumes it at the restart, since when the
-    player left is not known (#52's loss, not a new one). So "the world kept running while you
-    were away" stays unconditional, and the absence schedule above is untouched by time controls.
+    player left is not known. So "the world kept running while you were away" stays unconditional,
+    and the absence schedule above is untouched by time controls.
 
   **The fastest rate offered is measured, not chosen** (§8.5): `Pacing.fastest_ticks_per_second`.
   Past what a world computes, a fast-forward only builds a debt of ticks that it pays after the
@@ -2030,8 +2030,12 @@ wrapping work. If it is not, no amount of service code will save it.
   (`world.json`: the world's name, seed, founders, scenario and anchor) is written once and never
   changes, so it cannot disagree with a newer snapshot. The timeline (`timeline.json`) holds every rate change
   since the anchor (§2.4), rewritten before each takes effect. A restart rebuilds the world from
-  the founding, restores the snapshot, and pays the downtime from the timeline. A snapshot is replaced only once the new one is whole. A hard kill
-  loses everything since the last graceful stop, which is #52's to solve.
+  the founding, restores the snapshot, and pays the downtime from the timeline. A snapshot is replaced only once the new one is whole. While
+  the world runs it is saved every 60 seconds of real time if it has changed (`service.saver`,
+  #366), so a hard kill costs a minute of history. The lost ticks are owed and run again, as a
+  different history (§2.2). The saver has its own thread, because an unwatched world wakes hourly
+  and a fence built just before the player left would wait that long. One save took 17 ms at 5,496
+  animals. Backups kept somewhere else are still #52's.
 - **A tick that raises stops the world** (#333, option B). A tick that raised partway may have
   left columns half-written, so running on would hide the failure (§8.7). `Session.advance` raises
   the error to its caller and latches it. From then on the session refuses advancing, requests,

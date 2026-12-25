@@ -11,7 +11,8 @@ A state directory holds three files:
   which its age at any moment can be reconstructed. Rewritten at every change, before the change
   takes effect, and absent until the first one. The anchor is not repeated in it, so the two
   files cannot disagree about where time began.
-- `snapshot.npz`, rewritten at every shutdown (§3.2: drain, never kill).
+- `snapshot.npz`, rewritten as the world runs (`service.saver`, #366) and at every shutdown (§3.2:
+  drain, never kill).
 
 **A restart owes its downtime.** Ticks owed come from the timeline, so a service that was stopped
 for an hour comes back an hour behind and pays it on its first wake. The world kept running while
@@ -20,8 +21,10 @@ nobody served it, exactly as §2.4 says it does while nobody watches.
 **A restart resumes at the world's own rate.** Nobody is watching a world that has just started,
 and a pause holds only while somebody watches (#292, decision 8). A graceful stop has already
 restored it (`Service.stop`); a hard kill mid-pause has not, and then the own rate resumes at the
-restart, since the moment the player left is not known. That is the downtime a hard kill loses
-anyway, which is #52's to solve.
+restart, since the moment the player left is not known.
+
+**A hard kill loses what happened since the last save.** The restart owes those ticks again and
+runs them again, so the world's age is right, but it is a new history from that save on (§2.2).
 
 **A snapshot is replaced, never overwritten in place.** It is the only copy of the world there is
 (§3.2), and a crash halfway through a write must leave the previous one intact.
@@ -111,10 +114,16 @@ def open_world(
     return session, founding
 
 
-def close_world(session: api.Session, state: Path) -> Path:
+def save_world(session: api.Session, state: Path) -> Path:
     """Snapshot `session` into `state`, replacing the previous snapshot only once the new one is
-    whole. Returns where it went."""
+    whole. Returns where it went.
+
+    Whole means on the disk, not only written: a rename can reach the disk before the data does, and
+    a power cut between the two would leave the new name on an empty file, with the old one gone.
+    """
     saving = Path(session.save(str(state / _SAVING)))
+    with saving.open("rb+") as handle:
+        os.fsync(handle.fileno())
     final = state / _SNAPSHOT
     os.replace(saving, final)
     return final

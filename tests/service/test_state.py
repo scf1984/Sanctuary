@@ -6,7 +6,7 @@ import pytest
 
 import api
 from scheduler import Anchor, RateChange, Timeline
-from service import close_world, keep_timeline, open_timeline, open_world
+from service import keep_timeline, open_timeline, open_world, save_world
 
 
 def comparable(session):
@@ -60,7 +60,7 @@ class TestScenarios:
             tmp_path, now=0.0, ticks_per_second=1.0, world="demo", seed=1, founders=20,
             scenario="first-split",
         )
-        close_world(session, tmp_path)
+        save_world(session, tmp_path)
 
         reopened, again = open_world(tmp_path, now=1.0, ticks_per_second=1.0)
 
@@ -107,7 +107,7 @@ class TestRestarting:
         # #314: a species' name is the player's, and a restart must not lose it.
         session.name(api.SpeciesNameRequest(species_id=0, name="Grazers"))
         before = comparable(session)
-        close_world(session, state)
+        save_world(session, state)
 
         reopened, founding = open_world(state, now=61.0, ticks_per_second=1.0)
 
@@ -121,7 +121,7 @@ class TestRestarting:
         state = tmp_path / "w"
         session, founding = open_world(state, now=0.0, ticks_per_second=1.0, world="demo", seed=4, founders=20)
         session.advance(30)
-        close_world(session, state)
+        save_world(session, state)
 
         reopened, founding = open_world(state, now=100.0, ticks_per_second=1.0)
 
@@ -132,7 +132,7 @@ class TestRestarting:
         state = tmp_path / "w"
         session, _ = open_world(state, now=0.0, ticks_per_second=1.0, world="demo", seed=4, founders=40)
         session.advance(40)
-        close_world(session, state)
+        save_world(session, state)
         reopened, _ = open_world(state, now=40.0, ticks_per_second=1.0)
         reopened.advance(40)
 
@@ -161,9 +161,9 @@ class TestRestarting:
 class TestSnapshotReplacement:
     def test_a_save_leaves_exactly_one_snapshot(self, tmp_path):
         session, _ = open_world(tmp_path, now=0.0, ticks_per_second=1.0, world="demo", seed=4, founders=20)
-        close_world(session, tmp_path)
+        save_world(session, tmp_path)
         session.advance(5)
-        close_world(session, tmp_path)
+        save_world(session, tmp_path)
 
         assert sorted(p.name for p in tmp_path.iterdir()) == ["snapshot.npz", "world.json"]
 

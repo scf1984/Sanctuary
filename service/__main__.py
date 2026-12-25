@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Callable, Optional, Sequence
 
 import api
+from service.saver import Saver
 from service.server import Service
-from service.state import close_world, keep_timeline, open_timeline, open_world
+from service.state import keep_timeline, open_timeline, open_world, save_world
 from worlds import pacing_for, scenario_named
 
 # The game client's build output (#306): `npm run build` in `clients/web` writes it.
@@ -51,6 +52,12 @@ def parse(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--chunk", type=int, default=60, help="ticks per catch-up chunk: how often the stream reports"
+    )
+    parser.add_argument(
+        "--save-every",
+        type=float,
+        default=60.0,
+        help="seconds between saves of a running world: the most a crash can lose (default 60)",
     )
     return parser.parse_args(argv)
 
@@ -95,12 +102,14 @@ def run(
         fastest_ticks_per_second=pacing.fastest_ticks_per_second,
         keep=lambda timeline: keep_timeline(args.state, timeline),
     )
+    saver = Saver(session, service.lock, args.state, args.save_every, announce)
     # A missing build is said out loud rather than served as a blank page: the API still works
     # (the viewer's --connect needs nothing else), and the line says what to run (§8.7).
     client = args.client if (args.client / "index.html").is_file() else None
     server = service.http_server(args.host, args.port, client)
     threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
     service.start()
+    saver.start()
     announce(
         f"serving {founding.world!r} (seed {founding.seed}"
         f"{'' if founding.scenario is None else f', scenario {founding.scenario!r}'}) "
@@ -114,11 +123,12 @@ def run(
     while not stopping.wait(timeout=0.5):
         pass
 
-    # Drain in this order: no new ticks, then no new requests, then the snapshot, so the world that
-    # is saved is one nothing can still be changing (§3.2).
+    # Drain in this order: no new ticks, then no new requests, then no more periodic saves, then the
+    # last snapshot, so the world that is saved is one nothing can still be changing (§3.2).
     service.stop()
     server.shutdown()
     server.server_close()
+    saver.stop()
     if service.failed:
         status = session.status()
         announce(
@@ -127,7 +137,7 @@ def run(
         )
         return None
     with service.lock:
-        saved = close_world(session, args.state)
+        saved = save_world(session, args.state)
     announce(f"saved {saved} at tick {session.status().tick}")
     return saved
 
