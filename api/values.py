@@ -46,6 +46,7 @@ __all__ = [
     "PaceRequest",
     "Progress",
     "Quote",
+    "RazeRequest",
     "Record",
     "Request",
     "Sample",
@@ -301,10 +302,14 @@ class Quote:
     It is a forecast of a tick boundary that has not happened yet. A species can starve in between,
     so the outcome that counts is the one in the ledger. Refusal is checked before price, as the
     boundary checks it (#26), so the interesting reason comes first.
+
+    wire: for a razing, the edges it would take down, so a player sees which fence they chose before
+        paying (#376). None for any other request, and for a razing that would be refused.
     """
 
     cost: float
     refusal: Optional[str]
+    wire: Optional[BarrierView]
 
 
 @dataclass(frozen=True)
@@ -342,7 +347,15 @@ class IntroduceRequest:
     count: int
 
 
-Request = Union[CullRequest, FenceRequest, IntroduceRequest]
+@dataclass(frozen=True)
+class RazeRequest:
+    """Take down the pen around a world point, x and y in world units (#376)."""
+
+    x: float
+    y: float
+
+
+Request = Union[CullRequest, FenceRequest, IntroduceRequest, RazeRequest]
 """What a client may ask a world to do. Data, never a core object: the session builds the
 intervention, so a drag in a viewer and a standing policy firing during an absence travel the same
 path (§2.7)."""

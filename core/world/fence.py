@@ -24,7 +24,15 @@ player's to get wrong.
 
 from __future__ import annotations
 
+import numpy as np
+
 from core.world.barriers import Barriers
+
+# What the player spends, per world unit of wire: what a fence costs to put up, and to take down (#27,
+# #376). Half, so undoing a mistake is cheaper than making it and never free: free removal would let a
+# player pen, release and pen again as a gate. Placeholders, tuned together in the playtest (#292).
+_BUILD_RATE = 1.0
+_RAZE_RATE = 0.5
 
 
 class Fence:
@@ -61,7 +69,7 @@ class Fence:
         the cost scales with the thing being built rather than being flat — a flat price would make
         fencing the whole map the obviously correct opening move.
         """
-        return 2.0 * ((self.max_x - self.min_x) + (self.max_y - self.min_y))
+        return _BUILD_RATE * 2.0 * ((self.max_x - self.min_x) + (self.max_y - self.min_y))
 
     def refusal(self) -> str | None:
         """Refuse a rectangle that cannot enclose anything.
@@ -88,3 +96,48 @@ class Fence:
         not evict" true rather than merely intended.
         """
         self._blocked = self.barriers.enclose(self.min_x, self.min_y, self.max_x, self.max_y)
+
+
+class Raze:
+    """Take down the pen around a world point, so the animals in it can mix with those beside it.
+
+    The point names the pen rather than a wire, because the world holds edges and remembers no fence
+    as an object: which edges are this pen's is read off the sealed regions (`Barriers.pen_wire`).
+    """
+
+    name = "fence removal"
+
+    def __init__(self, barriers: Barriers, x: float, y: float) -> None:
+        self.barriers = barriers
+        self.x = x
+        self.y = y
+
+    def wire(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """The edges that would come down now, as `Barriers.pen_wire` gives them."""
+        return self.barriers.pen_wire(self.x, self.y) if self._in_world() else None
+
+    def cost(self) -> float:
+        """Half the building rate, per world unit of wire that stands and would come down."""
+        wire = self.wire()
+        if wire is None:
+            return 0.0
+        edges = int(wire[0].sum() + wire[1].sum())
+        return _RAZE_RATE * edges * self.barriers.terrain.cell_size
+
+    def refusal(self) -> str | None:
+        """Checked at the boundary: another razing may have opened this pen since it was asked."""
+        if not self._in_world():
+            return "that point is outside the world"
+        if not self.barriers.any_blocked:
+            return "there is no fence in this world"
+        if self.wire() is None:
+            return "that is open land, not a pen; choose a place inside the fence"
+        return None
+
+    def apply(self, store) -> None:
+        """Open the wire. The store is untouched, for the reason `Fence.apply` leaves it alone."""
+        self.barriers.raze(self.x, self.y)
+
+    def _in_world(self) -> bool:
+        terrain = self.barriers.terrain
+        return 0.0 <= self.x <= terrain.world_width and 0.0 <= self.y <= terrain.world_height

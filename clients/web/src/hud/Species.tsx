@@ -258,7 +258,7 @@ function TakeForm(props: {
     const timer = setTimeout(() => {
       onQuote(asked).then(
         (answer) => current && setQuote(answer),
-        (error: unknown) => current && setQuote({ $type: "Quote", cost: 0, refusal: String(error) }),
+        (error: unknown) => current && setQuote({ $type: "Quote", cost: 0, refusal: String(error), wire: null }),
       );
     }, QUOTE_DELAY);
     return () => {

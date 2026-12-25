@@ -14,7 +14,7 @@ from core.genetics.registry import Unit
 from core.selection import Selection
 from core.world.barriers import WIRE_MARGIN, Barriers
 from core.world.diffusion import CostAwareDiffusion, DiffusionConfig
-from core.world.fence import Fence
+from core.world.fence import Fence, Raze
 from core.world.terrain import Terrain
 
 
@@ -721,6 +721,129 @@ class TestTheFenceIntervention:
         world.loop.advance(1)
 
         assert world.store.x[living.to_mask()].shape == before.shape
+
+
+def edges(barriers):
+    return int(barriers.blocked_north.sum() + barriers.blocked_west.sum())
+
+
+class TestTakingAPenDown:
+    """#376: a point names a pen, and only the wire between it and the land beside it comes down."""
+
+    def test_a_pen_opens_and_nothing_is_left_standing(self):
+        barriers = Barriers(flat())
+        barriers.enclose(5.0, 5.0, 10.0, 10.0)
+        before = barriers.revision
+
+        assert barriers.raze(7.0, 7.0) == 20
+        assert not barriers.any_blocked
+        assert barriers.n_regions == 1
+        assert barriers.revision != before
+
+    def test_another_pen_elsewhere_is_untouched(self):
+        barriers, alone = Barriers(flat()), Barriers(flat())
+        for each in (barriers, alone):
+            each.enclose(12.0, 12.0, 18.0, 18.0)
+        barriers.enclose(3.0, 3.0, 8.0, 8.0)
+
+        barriers.raze(5.0, 5.0)
+
+        np.testing.assert_array_equal(barriers.blocked_north, alone.blocked_north)
+        np.testing.assert_array_equal(barriers.blocked_west, alone.blocked_west)
+
+    def test_a_pen_sharing_a_side_keeps_it(self):
+        """Two pens built against each other share a wire, and it is the other one's too."""
+        barriers, alone = Barriers(flat()), Barriers(flat())
+        barriers.enclose(3.0, 3.0, 8.0, 8.0)
+        for each in (barriers, alone):
+            each.enclose(8.0, 3.0, 13.0, 8.0)
+
+        assert barriers.raze(5.0, 5.0) == 15
+
+        np.testing.assert_array_equal(barriers.blocked_north, alone.blocked_north)
+        np.testing.assert_array_equal(barriers.blocked_west, alone.blocked_west)
+
+    def test_a_pen_inside_a_pen_opens_into_it(self):
+        barriers = Barriers(flat())
+        barriers.enclose(2.0, 2.0, 18.0, 18.0)
+        outer = edges(barriers)
+        barriers.enclose(6.0, 6.0, 10.0, 10.0)
+
+        barriers.raze(7.0, 7.0)
+
+        assert edges(barriers) == outer
+        assert barriers.n_regions == 2
+
+    def test_the_outer_pen_comes_down_and_leaves_the_inner(self):
+        barriers = Barriers(flat())
+        barriers.enclose(2.0, 2.0, 14.0, 14.0)
+        barriers.enclose(6.0, 6.0, 10.0, 10.0)
+
+        barriers.raze(3.0, 3.0)
+
+        assert edges(barriers) == 16
+        assert barriers.n_regions == 2
+
+    @pytest.mark.parametrize("seed", range(8))
+    def test_no_wire_is_ever_left_with_one_region_on_both_sides(self, seed):
+        """Overlapping boxes at random, taken down one pen at a time. Each razing joins exactly two
+        regions, and wire that divides nothing would block bodies and isolate nobody."""
+        rng = np.random.default_rng(seed)
+        barriers = Barriers(flat())
+        for _ in range(4):
+            x0, y0 = rng.integers(0, 14, 2)
+            w, h = rng.integers(2, 8, 2)
+            barriers.enclose(float(x0), float(y0), float(x0 + w), float(y0 + h))
+        while barriers.n_regions > 1:
+            regions, count = barriers.regions, barriers.n_regions
+            largest = np.bincount(regions.ravel()).argmax()
+            rows, cols = np.nonzero(regions != largest)
+            pick = rng.integers(0, len(rows))
+            assert barriers.raze(cols[pick] + 0.5, rows[pick] + 0.5) > 0
+            assert barriers.n_regions == count - 1
+            after = barriers.regions
+            assert not (barriers.blocked_north[1:] & (after[1:] == after[:-1])).any()
+            assert not (barriers.blocked_west[:, 1:] & (after[:, 1:] == after[:, :-1])).any()
+        assert not barriers.any_blocked
+
+    def test_open_land_is_not_a_pen(self):
+        barriers = Barriers(flat())
+        assert "no fence" in Raze(barriers, 7.0, 7.0).refusal()
+        barriers.enclose(5.0, 5.0, 10.0, 10.0)
+        assert "open land" in Raze(barriers, 1.0, 1.0).refusal()
+        assert "outside" in Raze(barriers, -1.0, 7.0).refusal()
+        assert Raze(barriers, 7.0, 7.0).refusal() is None
+
+    @pytest.mark.parametrize("corner", [0.0, 5.0])
+    def test_it_costs_half_of_building_and_leaves_nothing_even_at_the_rim(self, corner):
+        barriers = Barriers(flat())
+        built = Fence(barriers, corner, corner, corner + 5.0, corner + 5.0)
+        built.apply(None)
+        razing = Raze(barriers, corner + 2.0, corner + 2.0)
+
+        assert razing.cost() == built.cost() / 2
+        razing.apply(None)
+        assert not barriers.any_blocked
+
+    def test_animals_mix_again_once_it_is_down(self):
+        world = build_demo_world(seed=1, n_entities=200)
+        world.loop.interventions.balance = 1.0e6
+        world.loop.interventions.request(Fence(world.barriers, 20.0, 20.0, 60.0, 60.0))
+        world.loop.advance(1)
+        store = world.store
+
+        def inside():
+            rows = store.alive & (store.x > 20) & (store.x < 60) & (store.y > 20) & (store.y < 60)
+            return set(store.row_ids()[rows].tolist())
+
+        penned = inside()
+        world.loop.interventions.request(Raze(world.barriers, 40.0, 40.0))
+        world.loop.debug_checks = True
+        world.loop.advance(60)
+
+        assert world.loop.interventions.history[-1].refusal is None
+        living = set(store.row_ids()[store.alive].tolist())
+        assert (penned & living) - inside(), "someone who was penned has left"
 
 
 class TestAFencedPopulationStaysFenced:
