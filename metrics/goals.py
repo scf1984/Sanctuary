@@ -88,7 +88,8 @@ class FirstSplit:
     def assess(self, history: MetricHistory, lineage: Lineage) -> GoalReading:
         """Where the goal stands now, read off `history` and `lineage`, which it never writes."""
         latest = history.samples[-1] if history.samples else None
-        splits = lineage.splits()
+        # A species the player bred and put in never drifted apart from anything (#164).
+        splits = [split for split in lineage.splits() if not split.introduced]
         if not splits:
             extinct = history.extinct_at(self.founding_species)
             if extinct is not None:

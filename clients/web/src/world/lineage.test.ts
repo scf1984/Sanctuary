@@ -9,6 +9,7 @@ const species = (id: number, parent: number | null, name: string | null = null):
   name,
   parent,
   split_tick: parent === null ? null : 100 * id,
+  introduced: false,
   founders: parent === null ? null : 20,
   living: 10,
 });

@@ -34,6 +34,7 @@ __all__ = [
     "Column",
     "ConditionView",
     "CullRequest",
+    "IntroduceRequest",
     "DriveShare",
     "EntityReport",
     "FenceRequest",
@@ -106,7 +107,8 @@ class Status:
     tick: ticks completed. The only clock (§2.1).
     collapsed: whether the run has ended (§2.7). Read from the world rather than latched.
     living: animals alive and born. A gestating young is not one yet (#20).
-    splits: how many splits the world has recorded (#314). It rides every catch-up progress event,
+    splits: how many splits the world has recorded (#314), not counting species the player
+        introduced (#164). It rides every catch-up progress event,
         so a client sees it rise when a split lands, live or during catch-up, and fetches
         `species()` to see what it was. A count rather than the split itself, because a client
         that missed an event, or opens after an absence, reads the same record either way.
@@ -136,6 +138,8 @@ class WorldInfo:
     conditions: the names `Session.condition` accepts.
     cull_survivors: the fewest born animals a cull may leave of a species (§2.7, #28), so a client
         can say what the guard keeps before it asks.
+    species_minimum: the fewest animals that can found a species, and so the fewest hunters a player
+        may breed (#164).
     """
 
     name: str
@@ -148,6 +152,7 @@ class WorldInfo:
     field_layers: tuple[str, ...]
     conditions: tuple[str, ...]
     cull_survivors: int
+    species_minimum: int
 
 
 @dataclass(frozen=True)
@@ -324,7 +329,20 @@ class FenceRequest:
     second_y: float
 
 
-Request = Union[CullRequest, FenceRequest]
+@dataclass(frozen=True)
+class IntroduceRequest:
+    """Breed `count` hunters from as many animals of `species_id`, chosen at random, and put them in
+    the places of the animals taken, as a new species (#164).
+
+    Carries nothing about what the hunters are like: how they are bred is the world's rule, and no
+    client may write a genome (§2.5).
+    """
+
+    species_id: int
+    count: int
+
+
+Request = Union[CullRequest, FenceRequest, IntroduceRequest]
 """What a client may ask a world to do. Data, never a core object: the session builds the
 intervention, so a drag in a viewer and a standing policy firing during an absence travel the same
 path (§2.7)."""
@@ -340,6 +358,8 @@ class SpeciesReport:
     parent: the species it split from, or None for a founding species.
     split_tick: the tick it split off on, or None for a founding species.
     founders: how many animals it split off with, or None for a founding species.
+    introduced: whether the player bred it from its parent and put it in the world (#164), rather
+        than the two having drifted apart. False for a founding species.
     living: animals of this species alive and born now. Zero is extinct, which is permanent
         (§2.7), so an extinct species stays listed rather than vanishing.
     """
@@ -349,6 +369,7 @@ class SpeciesReport:
     parent: Optional[int]
     split_tick: Optional[int]
     founders: Optional[int]
+    introduced: bool
     living: int
 
 

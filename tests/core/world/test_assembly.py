@@ -36,6 +36,7 @@ from core.ecology.hydration import HydrationConfig
 from core.ecology.predation import PredationConfig
 from core.ecology.metabolism import MetabolismConfig
 from core.ecology.plants import PlantsConfig
+from core.genetics.breeding import BreedingConfig
 from core.genetics.expression import GeneticsConfig
 from core.genetics.senescence import SenescenceConfig
 from core.genetics.speciation import SpeciationConfig
@@ -180,6 +181,7 @@ def world_config(**overrides):
         predation=PredationConfig(strike_range=1.0, strike_power=20.0),
         carrion=CarrionConfig(decay_rate=0.1),
         cull=CullConfig(survivors=5),
+        breeding=BreedingConfig(meat_share=0.9, litter=4, max_generations=10),
         cue_field=CueFieldConfig(diffusion_range=3.0),
         metabolism=MetabolismConfig(
             dehydration_penalty=0.0,

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import api
-from api import CullRequest, FenceRequest, Refused
+from api import CullRequest, FenceRequest, IntroduceRequest, Refused
 from core.ecology.plants import Plants, PlantsConfig
 from core.world.climate import Climate, ClimateConfig
 from core.world.diffusion import DiffusionConfig
@@ -404,6 +404,29 @@ class TestInterventions:
         assert session.barriers().blocked_north.to_numpy().any()
         assert session.ledger().records[-1].name == "fence"
 
+    def test_the_fewest_hunters_is_the_worlds_and_a_client_is_told_it(self):
+        session = session_on(founders=60, seed=1)
+        fewest = session.describe().species_minimum
+
+        assert session.quote(IntroduceRequest(species_id=0, count=fewest)).refusal is None
+        assert session.quote(IntroduceRequest(species_id=0, count=fewest - 1)).refusal is not None
+
+    def test_introduced_hunters_are_a_new_species_and_not_a_split(self):
+        """#164: the lineage says the player put them there, and the split count leaves them out."""
+        session = session_on(founders=60, seed=1)
+        request = IntroduceRequest(species_id=0, count=20)
+        quote = session.quote(request)
+
+        session.request(request)
+        session.advance(1)
+
+        record = session.ledger().records[-1]
+        hunters = session.species()[1]
+        assert quote.refusal is None and record.refusal is None
+        assert record.name == "hunters" and record.cost == quote.cost
+        assert (hunters.parent, hunters.founders, hunters.introduced) == (0, 20, True)
+        assert session.status().splits == 0
+
     def test_something_that_is_not_a_request_is_refused(self):
         with pytest.raises(TypeError, match="not a request"):
             session_on(founders=20).request("cull everything")
@@ -431,7 +454,8 @@ class TestSpecies:
         (only,) = session.species()
 
         assert only == api.SpeciesReport(
-            id=0, name=None, parent=None, split_tick=None, founders=None, living=30
+            id=0, name=None, parent=None, split_tick=None, founders=None,
+            introduced=False, living=30,
         )
 
     def test_a_split_is_listed_after_its_parent_with_when_and_from_how_many(self):

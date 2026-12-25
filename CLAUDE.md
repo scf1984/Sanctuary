@@ -1893,8 +1893,38 @@ by" hunger and no animal stands still merely because the drive that won has no m
 
   Both of the last two are **MAJOR** under §2.8. No world had shipped with culls in its history.
 
-  **The catalogue is still open** (§5). #26 built the framework, #27 the fence and #28 the cull;
-  #28's siblings own their own effects.
+  **Hunters are bred from the player's own herd, never written down** — #164, and gate 2 of #179.
+  The player gives up some animals of a species, and a new species of meat-eaters stands in their
+  places (`core.world.introduce`, `core.genetics.breeding`).
+
+  - **No genome is authored** (§2.5). The hunters come out of generations of `inherit_genes`, the
+    draw every birth uses, with a breeder choosing who breeds. What is authored is the breeder's
+    goal, and it is a world rule (`BreedingConfig`, fingerprinted). Every trait outside the goal
+    is whatever the herd carried, moved by drift, so a different herd gives different hunters.
+  - **The goal has four parts, and two of them exist because leaving them out failed.** Eat meat.
+    Smell further from the herd than the speciation threshold, so that hunters neither breed with it
+    nor spare it. Then: smell like each other, or bred hunters were 0–4% fertile among themselves in
+    most trials. And keep the herd's mutability within a factor of two, because choosing extremes
+    otherwise chooses mutability itself, which ran away until genes overflowed. With all four, 20
+    lines from four worlds were 88–100% fertile.
+  - **They bring no energy.** Each hunter holds exactly what the animal it replaced held, and gets
+    no grace period. Where prey is scarce they starve, which is the world's answer.
+  - **The stock answers to the cull's guard**, and the count to `min_founders`. The client is told
+    both (`WorldInfo.cull_survivors`, `species_minimum`).
+  - **The lineage records them as introduced** (schema v11), never as a split: the first
+    scenario's goal must not be something a player can buy.
+
+  **Measured** ([`docs/spikes/introduced-hunters.md`](docs/spikes/introduced-hunters.md)), 18
+  releases of 20, 60 or 200 into six grown demo worlds, followed for 3,000 ticks. The crowd decides,
+  not the group: with over 5,000 animals they took hold in nine of nine, 20 as well as 200, and with
+  about 3,000 or fewer in three of nine. Where they last the world holds 36–68% fewer animals, still
+  95–99% on meat. Since income is paid on the fewest alive (#308), that costs income too.
+
+  **What it forecloses**: bringing in a species from another world, or from a catalogue of evolved
+  ones (#101). Both are other sources for the same action and stay open on #164.
+
+  **The catalogue is still open** (§5). #26 built the framework, #27 the fence, #28 the cull and
+  #164 the hunters; #28's siblings own their own effects.
 
 - **Income is ecosystem value, paid on the population that has held** — the currency's source
   decided on #26, the floor on #26, and the formula on #308, all by the owner, and built in #308
@@ -2124,8 +2154,9 @@ wrapping work. If it is not, no amount of service code will save it.
   income has earned and the rate it pays at, #308; v9 added each split's tick and founders, the
   player's species names, and the living count per species on every sample, #314; v10 added what
   the speciation check last measured, per species, on the world and on every sample, and the tick
-  each extinct species was found extinct, #317). Without the ledger a reload hands back a fresh budget, and a costly cull can be repeated for free. Without the
-  series every scenario goal and every income reading restarts from nothing, and a series cannot
+  each extinct species was found extinct, #317; v11 added which species the player
+  introduced, #164). Without the ledger a reload hands back a fresh budget, and a costly cull can be
+  repeated for free. Without the series every scenario goal and every income reading restarts from nothing, and a series cannot
   be replayed (§2.2, §4). Three rules come with them:
 
   - **The pending queue is not stored.** A request that had not reached a tick boundary when the
@@ -2205,7 +2236,7 @@ built in #306. It lives in `clients/web`:
   commits it in the viewer is one step too few for a game.
 - **A cull is asked for on its species' row** (#28), since it thins a species rather than a place.
   A count, capped at what the guard allows, is priced as it is typed and committed only by a
-  confirm, as a fence is.
+  confirm, as a fence is. Breeding hunters (#164) is the button beside it, with the same form.
 - **A scenario has a goal panel and an onboarding** (#317, decisions 6 and 7). The goal panel sits
   above the tools: the goal, how far the founding species' groups have drifted, and once split,
   which two species must live until when. A briefing opens by itself the first time a browser

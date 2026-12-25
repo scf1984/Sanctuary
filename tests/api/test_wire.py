@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import api
-from api import Column, CullRequest, FenceRequest, wire
+from api import Column, CullRequest, FenceRequest, IntroduceRequest, wire
 from tests.api.test_session import session_on
 
 
@@ -42,7 +42,7 @@ def test_every_read_comes_back_equal(session):
 
 
 def test_requests_come_back_equal():
-    for request in (CullRequest(0, 3), FenceRequest(1.0, 2.0, 9.5, 7.25)):
+    for request in (CullRequest(0, 3), IntroduceRequest(0, 40), FenceRequest(1.0, 2.0, 9.5, 7.25)):
         assert wire.loads(wire.dumps(request)) == request
 
 
@@ -143,6 +143,7 @@ class TestADecodedValueIsTheTypeItsFieldsDeclare:
             api.WorldInfo(
                 name="w", seed=0, width=1.0, height=1.0, grid_shape=(2, 3), cell_size=1.0,
                 gene_names=("size",), field_layers=(), conditions=(), cull_survivors=2,
+                species_minimum=2,
             )
         )
         info["grid_shape"] = [2, 3, 4]

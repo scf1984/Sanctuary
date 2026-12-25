@@ -3,14 +3,15 @@
 // handed (§4): the counts come from the service, the tree and the scaling from pure modules.
 //
 // It is also where a cull is asked for (#28): a cull thins one species, chosen at random, so the
-// species' own row is the control. Like a fence, it shows its price before it commits.
+// species' own row is the control. Like a fence, it shows its price before it commits. Hunters are bred
+// from a species the same way (#164): some of its animals are taken, and hunters stand in their places.
 
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { Quote, SpeciesReport } from "../api/values";
 import { hex, speciesColor } from "../map/palette";
 import { simTime } from "../world/clock";
-import { clampCount, cullable, suggestedCount } from "../world/cull";
+import { clampCount, cullable, suggestedCount, type Taking } from "../world/cull";
 import { lineageRows, sparkline, speciesLabel } from "../world/lineage";
 
 /** The longest name the service accepts (api.session.NAME_LIMIT). */
@@ -29,16 +30,18 @@ interface Props {
   onRename: (species: number, name: string) => void;
   /** The fewest born animals a cull may leave of a species: the world's guard (#28). */
   guard: number;
+  /** The fewest animals that can found a species, so the fewest hunters to breed (#164). */
+  fewestHunters: number;
   balance: number | null;
-  onQuote: (species: number, count: number) => Promise<Quote>;
-  onCull: (species: number, count: number) => Promise<void>;
+  onQuote: (taking: Taking, species: number, count: number) => Promise<Quote>;
+  onTake: (taking: Taking, species: number, count: number) => Promise<void>;
   /** An onboarding hint anchored to this list (#317), or nothing. */
   hint?: ReactNode;
 }
 
 const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
-export function SpeciesPanel({ species, series, selected, onSelect, onRename, guard, balance, onQuote, onCull, hint }: Props) {
+export function SpeciesPanel({ species, series, selected, onSelect, onRename, guard, fewestHunters, balance, onQuote, onTake, hint }: Props) {
   const rows = lineageRows(species);
   const byId = new Map(species.map((report) => [report.id, report]));
   return (
@@ -62,9 +65,10 @@ export function SpeciesPanel({ species, series, selected, onSelect, onRename, gu
             onSelect={() => onSelect(selected === report.id ? null : report.id)}
             onRename={(name) => onRename(report.id, name)}
             guard={guard}
+            fewestHunters={fewestHunters}
             balance={balance}
-            onQuote={(count) => onQuote(report.id, count)}
-            onCull={(count) => onCull(report.id, count)}
+            onQuote={(taking, count) => onQuote(taking, report.id, count)}
+            onTake={(taking, count) => onTake(taking, report.id, count)}
           />
         ))}
       </ul>
@@ -86,15 +90,17 @@ function SpeciesRow(props: {
   onSelect: () => void;
   onRename: (name: string) => void;
   guard: number;
+  fewestHunters: number;
   balance: number | null;
-  onQuote: (count: number) => Promise<Quote>;
-  onCull: (count: number) => Promise<void>;
+  onQuote: (taking: Taking, count: number) => Promise<Quote>;
+  onTake: (taking: Taking, count: number) => Promise<void>;
 }) {
   const { report, parent } = props;
   const [editing, setEditing] = useState<string | null>(null);
-  const [culling, setCulling] = useState(false);
+  const [taking, setTaking] = useState<Taking | null>(null);
   const most = cullable(report.living, props.guard);
   const extinct = report.living === 0;
+  const fewest = { cull: 1, hunters: props.fewestHunters };
   const unnamed = report.name === null && parent !== null;
 
   const commit = () => {
@@ -149,24 +155,30 @@ function SpeciesRow(props: {
             <polyline points={sparkline(props.series, SPARK_WIDTH, SPARK_HEIGHT)} stroke={hex(speciesColor(report.id))} />
           </svg>
         )}
-        {!extinct && (
-          <button
-            className={`cull-open ${culling ? "active" : ""}`}
-            disabled={most === 0 && !culling}
-            onClick={() => setCulling((open) => !open)}
-            title={
-              most === 0
-                ? `At the guard: a cull must leave at least ${props.guard}, so the species can regrow`
-                : "remove some of this species"
-            }
-          >
-            cull
-          </button>
-        )}
       </div>
+      {!extinct && (
+        // A line of their own: beside the name they would leave it no room at all in a deep row.
+        <div className="takings">
+          {(["cull", "hunters"] as const).map((kind) => (
+            <button
+              key={kind}
+              className={`cull-open ${taking === kind ? "active" : ""}`}
+              disabled={most < fewest[kind] && taking !== kind}
+              onClick={() => setTaking((open) => (open === kind ? null : kind))}
+              title={
+                most < fewest[kind]
+                  ? `Too few: at least ${props.guard} must be left, so the species can regrow`
+                  : TAKINGS[kind].tooltip
+              }
+            >
+              {TAKINGS[kind].open}
+            </button>
+          ))}
+        </div>
+      )}
       {parent !== null && report.split_tick !== null && (
         <p className="origin">
-          Split from {speciesLabel(parent)} on {simTime(report.split_tick)}, {number(report.founders ?? 0)} founders
+          {report.introduced ? "Hunters bred from" : "Split from"} {speciesLabel(parent)} on {simTime(report.split_tick)}, {number(report.founders ?? 0)} founders
           {/* Here rather than in the name button, which clips whatever does not fit beside the
               count and the cull, and narrows with every level of the tree (#322). */}
           {unnamed && editing === null && (
@@ -176,40 +188,68 @@ function SpeciesRow(props: {
           )}
         </p>
       )}
-      {culling && !extinct && (
-        <CullForm
+      {taking !== null && !extinct && (
+        <TakeForm
+          // A form per action, so switching never carries one action's price over to the other.
+          key={taking}
+          taking={taking}
           report={report}
           guard={props.guard}
+          fewest={fewest[taking]}
           balance={props.balance}
-          onQuote={props.onQuote}
-          onCull={async (count) => {
-            await props.onCull(count);
-            setCulling(false);
+          onQuote={(count) => props.onQuote(taking, count)}
+          onTake={async (count) => {
+            await props.onTake(taking, count);
+            setTaking(null);
           }}
-          onClose={() => setCulling(false)}
+          onClose={() => setTaking(null)}
         />
       )}
     </li>
   );
 }
 
+/** What each action that takes from a species calls itself. */
+const TAKINGS: Readonly<Record<Taking, { open: string; tooltip: string; verb: string; help: string; warning: string; confirm: string }>> = {
+  cull: {
+    open: "cull",
+    tooltip: "remove some of this species",
+    verb: "Remove",
+    help: "The bodies are left where they fall, for scavengers, and rot back into the soil.",
+    warning: "The dead do not come back.",
+    confirm: "Cull",
+  },
+  hunters: {
+    open: "breed hunters",
+    tooltip: "breed some of this species into a new species that hunts",
+    verb: "Breed hunters from",
+    help:
+      "They are bred over many generations to eat meat and to smell unlike the herd, then stand where the animals you gave up stood. They live by hunting. In a thin world they soon starve; in a crowded one a small group is enough, and the herd shrinks.",
+    warning: "They cannot be called back.",
+    confirm: "Breed",
+  },
+};
+
 /** How many to take, what it costs, and a confirm. Nothing is asked of the world until the confirm,
  * and the outcome is announced when it lands at the next tick, as a fence's is. */
-function CullForm(props: {
+function TakeForm(props: {
+  taking: Taking;
   report: SpeciesReport;
   guard: number;
+  fewest: number;
   balance: number | null;
   onQuote: (count: number) => Promise<Quote>;
-  onCull: (count: number) => Promise<void>;
+  onTake: (count: number) => Promise<void>;
   onClose: () => void;
 }) {
-  const { report, guard, onQuote } = props;
-  const [count, setCount] = useState(() => suggestedCount(report.living, guard));
+  const { report, guard, fewest, onQuote } = props;
+  const words = TAKINGS[props.taking];
+  const [count, setCount] = useState(() => suggestedCount(report.living, guard, fewest));
   const [quote, setQuote] = useState<Quote | null>(null);
   const [sending, setSending] = useState(false);
   const most = cullable(report.living, guard);
   // The species may shrink while the form is open; the count follows it down.
-  const asked = clampCount(count, report.living, guard);
+  const asked = clampCount(count, report.living, guard, fewest);
 
   useEffect(() => {
     setQuote(null);
@@ -229,11 +269,11 @@ function CullForm(props: {
     // re-pricing on each would ask the service again every tick for the same answer.
   }, [asked]);
 
-  if (most === 0) {
+  if (asked === 0) {
     return (
       <div className="cull">
         <p className="help">
-          Only {number(report.living)} left. A cull must leave at least {number(guard)}, so the species can always regrow.
+          Only {number(report.living)} left. At least {number(guard)} must stay, so the species can always regrow.
         </p>
         <button onClick={props.onClose}>Close</button>
       </div>
@@ -248,26 +288,26 @@ function CullForm(props: {
         event.preventDefault();
         if (!ready) return;
         setSending(true);
-        void props.onCull(asked).finally(() => setSending(false));
+        void props.onTake(asked).finally(() => setSending(false));
       }}
     >
       <label>
-        Remove
+        {words.verb}
         <input
           type="number"
-          min={1}
+          min={fewest}
           max={most}
           step={1}
           value={count}
           onChange={(event) => setCount(event.target.valueAsNumber)}
           onBlur={() => setCount(asked)}
-          aria-label={`how many of ${speciesLabel(report)} to remove`}
+          aria-label={`how many of ${speciesLabel(report)} to take`}
         />
         of {number(report.living)}, chosen at random
       </label>
       <p className="help">
-        At most {number(most)}: a cull always leaves at least {number(guard)} so the species can regrow. The bodies are left
-        where they fall, for scavengers, and rot back into the soil.
+        {fewest > 1 && <>At least {number(fewest)}, to make a species. </>}
+        At most {number(most)}: at least {number(guard)} are always left, so the species can regrow. {words.help}
       </p>
       {quote === null ? (
         <p className="price">Pricing…</p>
@@ -276,12 +316,12 @@ function CullForm(props: {
       ) : (
         <p className="price">
           Costs <strong>{number(quote.cost)}</strong>
-          {props.balance !== null && <> of {number(props.balance)}</>}. The dead do not come back.
+          {props.balance !== null && <> of {number(props.balance)}</>}. {words.warning}
         </p>
       )}
       <div className="actions">
         <button type="submit" className="primary" disabled={!ready}>
-          Cull {number(asked)}
+          {words.confirm} {number(asked)}
           {quote !== null && quote.refusal === null ? ` for ${number(quote.cost)}` : ""}
         </button>
         <button type="button" onClick={props.onClose}>

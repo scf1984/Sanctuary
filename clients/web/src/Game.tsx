@@ -16,6 +16,7 @@ import { dotTints, SPECIES_MODE } from "./map/colours";
 import { builtFences, fenceRequest } from "./map/fence";
 import { MapRenderer } from "./map/renderer";
 import { describeFailures, failed, NO_FAILURES, recovered, type Failures } from "./world/failures";
+import { takingRequest, type Taking } from "./world/cull";
 import { positions, type Positions } from "./world/frames";
 import { hotkeyFor } from "./world/hotkeys";
 import { newSplits, speciesLabel, speciesSeries } from "./world/lineage";
@@ -169,7 +170,9 @@ export function Game({ world }: { world: WorldInfo }) {
             const from = parent === undefined ? "its parent" : speciesLabel(parent);
             notify({
               tone: "ok",
-              text: `A new species has split off from ${from}, with ${split.founders ?? 0} founders. Name it in the species list.`,
+              text: split.introduced
+                ? `${split.founders ?? 0} hunters bred from ${from} are loose in the world. Name them in the species list.`
+                : `A new species has split off from ${from}, with ${split.founders ?? 0} founders. Name it in the species list.`,
             });
             setMode(SPECIES_MODE);
           }
@@ -493,18 +496,19 @@ export function Game({ world }: { world: WorldInfo }) {
     setDraft(null);
   }, [pending, notify]);
 
-  // -- culling (#28) -------------------------------------------------------------------------------
+  // -- culling (#28) and breeding hunters (#164) ---------------------------------------------------
 
-  const quoteCull = useCallback(
-    (species: number, count: number) => client.quote({ $type: "CullRequest", species_id: species, count }),
+  const quoteTaking = useCallback(
+    (taking: Taking, species: number, count: number) => client.quote(takingRequest(taking, species, count)),
     [],
   );
 
-  const cull = useCallback(
-    async (species: number, count: number) => {
+  const take = useCallback(
+    async (taking: Taking, species: number, count: number) => {
       try {
-        await client.request({ $type: "CullRequest", species_id: species, count });
-        notify({ tone: "info", text: `Cull of ${count} queued: it happens at the next tick.` });
+        await client.request(takingRequest(taking, species, count));
+        const what = taking === "cull" ? `Cull of ${count}` : `Breeding ${count} hunters`;
+        notify({ tone: "info", text: `${what} queued: it happens at the next tick.` });
       } catch (error) {
         notify({ tone: "refused", text: error instanceof client.Refused ? error.message : String(error) });
       }
@@ -642,9 +646,10 @@ export function Game({ world }: { world: WorldInfo }) {
           onSelect={setSelected}
           onRename={(id, name) => void rename(id, name)}
           guard={world.cull_survivors}
+          fewestHunters={world.species_minimum}
           balance={ledger?.balance ?? null}
-          onQuote={quoteCull}
-          onCull={cull}
+          onQuote={quoteTaking}
+          onTake={take}
           hint={hint === "species" ? <Hint text={HINT_TEXT.species} onDismiss={() => dismissHint("species")} /> : undefined}
         />
       )}
@@ -669,7 +674,7 @@ export function Game({ world }: { world: WorldInfo }) {
 }
 
 /** What a landed intervention did, by its recorded name: "Fence built", "Cull done". */
-const DONE: Readonly<Record<string, string>> = { fence: "built", cull: "done" };
+const DONE: Readonly<Record<string, string>> = { fence: "built", cull: "done", hunters: "released" };
 
 /** This browser's storage, or nothing where reading it throws (a sandboxed frame). */
 function storage(): Storage | undefined {

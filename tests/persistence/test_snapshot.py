@@ -18,6 +18,7 @@ from worlds.demo import (
     build_demo_world,
     demo_world_config,
 )
+from core.genetics.speciation import Split
 from core.invariants import default_registry
 from core.world.assembly import build_world
 from core.world.cull import Cull
@@ -453,6 +454,18 @@ class TestSpeciesSurviveAReload:
         assert reloaded.speciation.lineage.splits() == built.speciation.lineage.splits()
         assert reloaded.species.n_species == 2
         np.testing.assert_array_equal(reloaded.store.species_id, built.store.species_id)
+
+    def test_an_introduced_species_comes_back_as_one(self, tmp_path):
+        """#164: read back as a split, it would meet a goal the player only paid for."""
+        built = world()
+        species = built.species.derive(0)
+        introduced = Split(species, 0, tick=3, founders=20, introduced=True)
+        built.speciation.lineage.record_split(introduced)
+
+        reloaded = world()
+        load(reloaded, save(built, tmp_path / "w.npz", names={}))
+
+        assert reloaded.speciation.lineage.splits() == (introduced,)
 
     def test_a_world_that_never_split_reloads_with_no_lineage(self, tmp_path):
         path = save(world(), tmp_path / "w.npz", names={})

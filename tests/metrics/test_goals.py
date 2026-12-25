@@ -8,7 +8,7 @@ reading asserted over it.
 import numpy as np
 import pytest
 
-from core.genetics.speciation import split
+from core.genetics.speciation import Split, split
 from core.selection import Selection
 from metrics import MetricHistory, MetricsConfig
 from metrics.goals import FirstSplit
@@ -104,6 +104,21 @@ class TestBeforeTheSplit:
         assert reading.outcome == "lost"
         assert reading.resolved_tick == 20
         assert "founding species" in reading.reason
+
+
+class TestAnIntroducedSpecies:
+    def test_a_species_the_player_put_in_does_not_meet_the_goal(self):
+        """#164: the goal asks for a group that drifted apart, and this one was bred and placed."""
+        built = world()
+        lineage = built.speciation.lineage
+        lineage.record_split(Split(1, 0, tick=0, founders=20, introduced=True))
+        built.species.derive(0)
+        record(built, 0, 10, 20, 30, 40, 50)
+
+        reading = assess(built)
+
+        assert reading.outcome == "open"
+        assert reading.daughter is None
 
 
 class TestAfterTheSplit:

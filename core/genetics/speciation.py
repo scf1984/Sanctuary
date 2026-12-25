@@ -74,12 +74,16 @@ class Split:
         return, delivered by catch-up (§2.5), so when it happened is part of what it is: nothing
         can recompute it afterwards, and a client that only sees ids appear cannot say.
     founders: how many animals, born and gestating, the daughter began with.
+    introduced: whether the player bred the daughter from the parent and put it in the world (#164),
+        rather than the two having drifted apart. A goal about a split must not be met by buying
+        one, and nothing else about the record would say which it was.
     """
 
     species_id: int
     parent_species_id: int
     tick: int
     founders: int
+    introduced: bool = False
 
 
 class Lineage:

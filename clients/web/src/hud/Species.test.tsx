@@ -11,6 +11,7 @@ const species = (id: number, parent: number | null, name: string | null = null):
   parent,
   split_tick: parent === null ? null : 100 * id,
   founders: parent === null ? null : 20,
+  introduced: false,
   living: 10,
 });
 
@@ -23,9 +24,10 @@ const panel = (reports: SpeciesReport[]) => {
       onSelect={() => {}}
       onRename={() => {}}
       guard={6}
+      fewestHunters={4}
       balance={null}
       onQuote={() => Promise.reject(new Error("not asked"))}
-      onCull={() => Promise.resolve()}
+      onTake={() => Promise.resolve()}
     />,
   );
   // No DOM in the test environment, so the markup is read as text. A button's contents hold no
@@ -57,6 +59,24 @@ describe("SpeciesPanel", () => {
       "Species 1, click to rename",
       "Ridge runners of the north, click to rename",
     ]);
+  });
+
+  // #164: hunters did not drift apart from the herd, so the list must not say that they split.
+  it("says a species was bred by the player rather than split off", () => {
+    const { html } = panel([species(0, null), { ...species(1, 0), introduced: true }, species(2, 0)]);
+
+    expect(html.match(/Hunters bred from/g)).toHaveLength(1);
+    expect(html.match(/Split from/g)).toHaveLength(1);
+  });
+
+  it("offers a cull and breeding hunters for every living species, and neither at the guard", () => {
+    const { html } = panel([species(0, null), { ...species(1, 0), living: 6 }, { ...species(2, 0), living: 0 }]);
+    const few = panel([{ ...species(0, null), living: 9 }]);
+
+    expect(html.match(/>breed hunters</g)).toHaveLength(2);
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
+    // Three to spare is a cull, and too few to found a species.
+    expect(few.html.match(/disabled=""/g)).toHaveLength(1);
   });
 
   it("does not offer a name for the founding species or one already named", () => {
