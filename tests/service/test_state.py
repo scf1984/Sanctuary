@@ -9,11 +9,14 @@ from scheduler import Anchor, RateChange, Timeline
 from service import keep_timeline, open_timeline, open_world, save_world
 
 
+# Derived each tick and not saved. Straight after a load they still show the world as it was built,
+# until the next tick derives them again before anything reads them (#300), so no outcome changes.
+DERIVED_EACH_TICK = ("potential_growth", "scent", "forage_reach", "carrion_scent")
+
+
 def comparable(session):
-    """Everything a client reads, except `potential_growth`. That grid is derived from the tick's
-    weather, and straight after a load it still shows the weather the world was built at, until
-    the next tick re-derives it (#300). It changes no outcome. The comparison after further ticks
-    includes it, because by then it has been re-derived."""
+    """Everything a client reads, except the layers a load leaves for the next tick to derive. The
+    comparison after further ticks includes them, because by then they have been."""
     info = session.describe()
     return (
         session.status(),
@@ -21,12 +24,16 @@ def comparable(session):
         session.ledger(),
         session.history(),
         session.species(),
-        tuple(session.field(layer) for layer in info.field_layers if layer != "potential_growth"),
+        tuple(
+            session.field(layer)
+            for layer in info.field_layers
+            if layer not in DERIVED_EACH_TICK
+        ),
     )
 
 
 def everything(session):
-    return comparable(session) + (session.field("potential_growth"),)
+    return comparable(session) + tuple(session.field(layer) for layer in DERIVED_EACH_TICK)
 
 
 class TestFounding:

@@ -70,7 +70,9 @@ export function Game({ world }: { world: WorldInfo }) {
   const [clusters, setClusters] = useState<ClusterView | null>(null);
   const [followed, setFollowed] = useState<Followed | null>(null);
   const [layer, setLayer] = useState<string | null>(null);
+  const [layerScale, setLayerScale] = useState<{ layer: string; low: number; high: number } | null>(null);
   const [showDeaths, setShowDeaths] = useState(true);
+  const [showAnimals, setShowAnimals] = useState(true);
   /** Species ids this page has already shown, so a split is announced once. Null until the first
    * read, which announces nothing: those splits happened before the player arrived, and the list
    * shows them, each unnamed daughter marked to be named. */
@@ -417,13 +419,18 @@ export function Game({ world }: { world: WorldInfo }) {
     void attempt("the ground", async () => {
       const view = await client.field(layer);
       // The player may have chosen another layer while this one was on its way.
-      if (layerRef.current === layer) renderer.current?.setLayer(view);
+      if (layerRef.current !== layer) return;
+      renderer.current?.setLayer(view);
+      // Fixed for the session, so a repeat read keeps the same object and re-renders nothing.
+      setLayerScale((was) => (was?.layer === layer ? was : { layer, low: view.low, high: view.reference }));
     });
   }, [layer, tick, paced, attempt]);
 
   useEffect(() => {
     if (renderer.current !== null) renderer.current.showDeaths = showDeaths;
   }, [showDeaths]);
+
+  useEffect(() => renderer.current?.setAnimals(showAnimals), [showAnimals]);
 
   const follow = useCallback((id: number) => {
     setFollowed({ id, report: null });
@@ -606,7 +613,10 @@ export function Game({ world }: { world: WorldInfo }) {
         exploring={tab !== null}
         onExplore={() => setTab((open) => (open === null ? "population" : null))}
         layer={layer}
+        layerScale={layerScale?.layer === layer ? layerScale : null}
         onLayer={setLayer}
+        showAnimals={showAnimals}
+        onShowAnimals={setShowAnimals}
         showDeaths={showDeaths}
         onShowDeaths={setShowDeaths}
         draft={draft}

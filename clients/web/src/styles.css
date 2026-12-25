@@ -216,6 +216,12 @@ button:disabled {
   flex: 1;
 }
 
+.layer-scale {
+  height: 10px;
+  border-radius: 2px;
+  /* The tints are see-through, so they sit on a mid-tone much like the terrain's. */
+  background-color: #6b6a4e;
+}
 .ramp-labels {
   display: flex;
   justify-content: space-between;

@@ -202,9 +202,11 @@ class ConditionView:
 
 @dataclass(frozen=True)
 class FieldView:
-    """One per-cell world field, and the value at which it should read as full.
+    """One per-cell world field, and the two values its scale runs between.
 
-    reference: in the field's own unit, fixed when the session was opened. It is a fact about the
+    low: in the field's own unit, where it reads as empty. Zero for an amount; for temperature and
+        elevation, where zero means nothing, the lowest the world has.
+    reference: in the same unit, where it reads as full. Both are fixed when the session was opened. It is a fact about the
         world (what a cell settles at, what one strike leaves), never the field's current maximum,
         because a scale that rescales every frame hides exactly the slow decline a field exists to
         show (§3.3).
@@ -212,6 +214,7 @@ class FieldView:
 
     layer: str
     values: Column
+    low: float
     reference: float
 
 

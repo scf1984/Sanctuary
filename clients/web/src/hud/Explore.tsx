@@ -102,7 +102,7 @@ function Population({ samples }: { samples: readonly Sample[] }) {
       </div>
       <p className="help">
         Nothing caps the numbers but the world itself. A boom eats the grass down, animals run out of energy, and deaths catch up with
-        births. An animal that starves leaves no body. One that is attacked leaves meat: see Meat, under Ground.
+        births. An animal that starves leaves no body. One that is attacked leaves meat: choose Meat under Show to see it.
       </p>
     </>
   );

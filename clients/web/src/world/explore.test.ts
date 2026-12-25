@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FieldView, Sample } from "../api/values";
-import { layerPixels } from "../map/layers";
+import { LAYERS, LAYER_GROUPS, gradient, layerPixels, tint } from "../map/layers";
 import { died, type Positions } from "./frames";
 import { isScentGene, meaning } from "./traits";
 import { recent, trend } from "./trends";
@@ -68,12 +68,33 @@ describe("layerPixels", () => {
   it("tints against the world's reference, not the field's own maximum", () => {
     const bytes = new Uint8Array(Float32Array.from([0, 5, 10, 40]).buffer);
     const view: FieldView = {
-      $type: "FieldView", layer: "biomass", reference: 10,
+      $type: "FieldView", layer: "biomass", low: 0, reference: 10,
       values: { $type: "Column", dtype: "<f4", shape: [2, 2], data: btoa(String.fromCharCode(...bytes)) },
     };
-    const { rgba } = layerPixels(view, 0x010203);
+    const { rgba } = layerPixels(view, { ...LAYERS.biomass!, color: 0x010203 });
     expect([...rgba.slice(4, 7)]).toEqual([1, 2, 3]);
     expect([rgba[3], rgba[7], rgba[11], rgba[15]]).toEqual([0, 108, 217, 217]);
+    // Measured from the scale's low end, which is not zero for a temperature.
+    expect(layerPixels({ ...view, low: 5 }, LAYERS.biomass!).rgba[7]).toBe(0);
+  });
+
+  it("runs temperature from cold through clear to hot", () => {
+    const layer = LAYERS.temperature!;
+    expect(tint(layer, 0)).toEqual({ color: layer.cold, alpha: 0.85 });
+    expect(tint(layer, 0.5).alpha).toBe(0);
+    expect(tint(layer, 1)).toEqual({ color: layer.color, alpha: 0.85 });
+  });
+
+  it("lifts a trace of meat so it can be seen, and still orders it below more meat", () => {
+    const meat = LAYERS.carrion!;
+    expect(tint(meat, 0.02).alpha).toBeGreaterThan(0.1);
+    expect(tint(meat, 0.02).alpha).toBeLessThan(tint(meat, 0.5).alpha);
+    expect(tint(meat, 0).alpha).toBe(0);
+  });
+
+  it("draws the legend with the map's own tints, and puts every layer in the menu", () => {
+    expect(gradient(LAYERS.biomass!)).toContain("rgb(120 225 40 / 0.85)");
+    for (const layer of Object.values(LAYERS)) expect(LAYER_GROUPS).toContain(layer.group);
   });
 });
 
