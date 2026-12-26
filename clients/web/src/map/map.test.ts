@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BarrierView, Column, TerrainView } from "../api/values";
 import { fit, pan, toScreen, toWorld, zoomAt } from "./camera";
-import { builtFences, fenceRequest, fenceSegments } from "./fence";
+import { builtFences, fenceEdits, fenceRequest, fenceSegments } from "./fence";
 import { dotTints, UNKNOWN } from "./colours";
 import { CASING, CONDITION_RAMP, conditionStep, DIMMED_FILL, SPECIES_PALETTE, speciesColor } from "./palette";
 import { terrainPixels } from "./terrain";
@@ -158,6 +158,16 @@ describe("fitting below the status bar", () => {
     expect(camera.scale).toBe(4);
     expect(toScreen(camera, 50, 0)[1]).toBeCloseTo(56);
     expect(toScreen(camera, 50, 100)[1]).toBeCloseTo(456);
+  });
+});
+
+describe("fenceEdits", () => {
+  // #376: a fence taken down changes the map as much as one put up, and a refused one changes nothing.
+  it("counts the wire going up and coming down", () => {
+    const record = (name: string, refusal: string | null) => ({ $type: "Record", tick: 1, name, cost: 5, refusal }) as const;
+    const records = [record("fence", null), record("fence removal", null), record("fence removal", "open land"), record("cull", null)];
+    expect(fenceEdits(records)).toBe(2);
+    expect(builtFences(records)).toBe(1);
   });
 });
 

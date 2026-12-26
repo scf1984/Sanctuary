@@ -18,10 +18,19 @@ export function fenceRequest(a: readonly [number, number], b: readonly [number, 
   };
 }
 
-/** How many fences the ledger says went up, whoever asked for them. When it moves, the barriers on
- * screen are out of date (#346). */
+/** How many fences the ledger says went up, whoever asked for them. */
 export function builtFences(records: readonly LedgerRecord[]): number {
-  return records.filter((record) => record.name === "fence" && record.refusal === null).length;
+  return landed(records, "fence");
+}
+
+/** How many times the ledger says the wire changed, up or down (#376). When it moves, the barriers
+ * on screen are out of date (#346). */
+export function fenceEdits(records: readonly LedgerRecord[]): number {
+  return builtFences(records) + landed(records, "fence removal");
+}
+
+function landed(records: readonly LedgerRecord[], name: string): number {
+  return records.filter((record) => record.name === name && record.refusal === null).length;
 }
 
 export type Segment = readonly [number, number, number, number];

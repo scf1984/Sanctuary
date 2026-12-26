@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import api
-from api import CullRequest, FenceRequest, IntroduceRequest, Refused
+from api import CullRequest, FenceRequest, IntroduceRequest, RazeRequest, Refused
 from core.ecology.plants import Plants, PlantsConfig
 from core.world.climate import Climate, ClimateConfig
 from core.world.diffusion import DiffusionConfig
@@ -426,6 +426,31 @@ class TestInterventions:
         assert record.name == "hunters" and record.cost == quote.cost
         assert (hunters.parent, hunters.founders, hunters.introduced) == (0, 20, True)
         assert session.status().splits == 0
+
+    def test_a_razing_shows_the_wire_it_will_take_down_and_then_takes_it_down(self):
+        """#376: the player sees which fence they chose, and pays half what it cost to build."""
+        session = session_on(founders=20, seed=1)
+        fence = FenceRequest(10.0, 10.0, 30.0, 30.0)
+        built_for = session.quote(fence).cost
+        session.request(fence)
+        session.advance(1)
+        standing = session.barriers()
+
+        quote = session.quote(RazeRequest(20.0, 20.0))
+        session.request(RazeRequest(20.0, 20.0))
+        session.advance(1)
+
+        assert quote.refusal is None and quote.wire == standing
+        assert quote.cost == built_for / 2
+        record = session.ledger().records[-1]
+        assert (record.name, record.refusal, record.cost) == ("fence removal", None, quote.cost)
+        assert not session.barriers().blocked_north.to_numpy().any()
+        assert not session.barriers().blocked_west.to_numpy().any()
+
+    def test_only_a_razing_that_would_happen_shows_a_wire(self):
+        session = session_on(founders=20, seed=1)
+        assert session.quote(RazeRequest(20.0, 20.0)).wire is None
+        assert session.quote(FenceRequest(10.0, 10.0, 30.0, 30.0)).wire is None
 
     def test_something_that_is_not_a_request_is_refused(self):
         with pytest.raises(TypeError, match="not a request"):

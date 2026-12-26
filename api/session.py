@@ -37,6 +37,7 @@ from api.values import (
     IntroduceRequest,
     Ledger,
     Quote,
+    RazeRequest,
     Request,
     Sample,
     ScenarioReport,
@@ -52,7 +53,7 @@ from core.genetics.speciation import mutation_step, propose, split_gap
 from core.selection import Selection
 from core.world.assembly import World
 from core.world.cull import Cull
-from core.world.fence import Fence
+from core.world.fence import Fence, Raze
 from core.world.introduce import Introduce
 from core.world.interventions import Intervention
 from metrics import MetricHistory
@@ -522,9 +523,13 @@ class Session:
     def quote(self, request: Request) -> Quote:
         """What `request` would cost, and why it would be refused, if the boundary were now."""
         intervention = self._intervention(request)
+        wire = intervention.wire() if isinstance(intervention, Raze) else None
         return Quote(
             cost=float(intervention.cost()),
             refusal=self._interventions().refusal_of(intervention),
+            wire=None
+            if wire is None
+            else BarrierView(blocked_north=Column.of(wire[0]), blocked_west=Column.of(wire[1])),
         )
 
     def request(self, request: Request) -> None:
@@ -595,6 +600,8 @@ class Session:
                 lambda: world.loop.tick_count,
                 world.rng,
             )
+        if isinstance(request, RazeRequest):
+            return Raze(world.barriers, request.x, request.y)
         if isinstance(request, FenceRequest):
             return Fence(
                 world.barriers,
