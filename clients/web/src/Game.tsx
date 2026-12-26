@@ -11,7 +11,7 @@ import { Explore, type Followed, type Tab } from "./hud/Explore";
 import { Briefing, Hint, HINT_TEXT } from "./hud/Goal";
 import { Hud, type Notice } from "./hud/Hud";
 import { SpeciesPanel } from "./hud/Species";
-import { pan, toWorld, zoomAt } from "./map/camera";
+import { pan, pinch, toWorld, zoomAt } from "./map/camera";
 import { dotTints, SPECIES_MODE } from "./map/colours";
 import { builtFences, fenceEdits, fenceRequest } from "./map/fence";
 import { MapRenderer } from "./map/renderer";
@@ -29,6 +29,9 @@ export type Tool = "look" | "fence" | "remove";
 const MAX_SCALE = 64;
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_THRESHOLD = 4;
+/** The same for a finger, which rolls as it taps, and how near a dot a tap has to land. */
+const TOUCH_THRESHOLD = 10;
+const TOUCH_REACH = 26;
 /** Milliseconds a drag must rest before it is priced, so a quote is not asked for every pixel. */
 const QUOTE_DELAY = 120;
 /** Milliseconds between re-reading the history for the species sparklines. A sample lands every
@@ -42,10 +45,16 @@ type Gesture =
   | { kind: "pan"; from: [number, number]; x: number; y: number; moved: boolean }
   | { kind: "fence"; from: [number, number]; x: number; y: number; moved: boolean };
 
+type Panel = "tools" | "species" | "legend";
+
 export function Game({ world }: { world: WorldInfo }) {
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<MapRenderer | null>(null);
   const gesture = useRef<Gesture | null>(null);
+  /** Every pointer down on the map, by id: two of them are a pinch, whatever the tool (#378). */
+  const touches = useRef(new Map<number, readonly [number, number]>());
+  /** The panel a phone shows, where they take turns. A wide window shows them all. */
+  const [panel, setPanel] = useState<Panel | null>("tools");
   const [status, setStatus] = useState<Status | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [connected, setConnected] = useState(false);
@@ -544,6 +553,11 @@ export function Game({ world }: { world: WorldInfo }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [cancel, chooseTool, tool, togglePause, briefing]);
 
+  const showPanel = (next: Panel | null) => {
+    setTab(null);
+    setPanel(next);
+  };
+
   // -- pointer -----------------------------------------------------------------------------------
 
   const local = (event: React.PointerEvent | React.WheelEvent): [number, number] => {
@@ -553,10 +567,18 @@ export function Game({ world }: { world: WorldInfo }) {
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const map = renderer.current;
-    // A drawn fence waits where it is for its answer; choosing another pen to open does not.
-    if (map === null || pending?.$type === "FenceRequest") return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (map === null) return;
     const [x, y] = local(event);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    touches.current.set(event.pointerId, [x, y]);
+    if (touches.current.size > 1) {
+      // The first finger's drag was the start of the pinch, never a fence.
+      gesture.current = null;
+      setDraft(null);
+      return;
+    }
+    // A drawn fence waits where it is for its answer; choosing another pen to open does not.
+    if (pending?.$type === "FenceRequest") return;
     gesture.current =
       tool === "fence" && event.button === 0
         ? { kind: "fence", from: toWorld(map.camera, x, y), x, y, moved: false }
@@ -566,20 +588,36 @@ export function Game({ world }: { world: WorldInfo }) {
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const map = renderer.current;
     const current = gesture.current;
-    if (map === null || current === null) return;
+    if (map === null) return;
     const [x, y] = local(event);
+    const was = touches.current.get(event.pointerId);
+    if (was !== undefined && touches.current.size === 2) {
+      const other = [...touches.current].find(([id]) => id !== event.pointerId)![1];
+      map.setCamera(pinch(map.camera, [was, other], [[x, y], other], { min: map.fitScale() / 4, max: MAX_SCALE }));
+    }
+    if (was !== undefined) touches.current.set(event.pointerId, [x, y]);
+    if (current === null) return;
+    const threshold = event.pointerType === "touch" ? TOUCH_THRESHOLD : DRAG_THRESHOLD;
     if (current.kind === "pan") {
-      if (!current.moved && Math.hypot(x - current.from[0], y - current.from[1]) < DRAG_THRESHOLD) return;
+      if (!current.moved && Math.hypot(x - current.from[0], y - current.from[1]) < threshold) return;
       map.setCamera(pan(map.camera, x - current.x, y - current.y));
       gesture.current = { ...current, x, y, moved: true };
       return;
     }
-    if (!current.moved && Math.hypot(x - current.x, y - current.y) < DRAG_THRESHOLD) return;
+    if (!current.moved && Math.hypot(x - current.x, y - current.y) < threshold) return;
     current.moved = true;
     setDraft(fenceRequest(current.from, toWorld(map.camera, x, y), world.width, world.height));
   };
 
+  /** The browser took the pointer away: whatever it was drawing is off, and nothing else is. */
+  const onPointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    touches.current.delete(event.pointerId);
+    gesture.current = null;
+    setDraft(null);
+  };
+
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    touches.current.delete(event.pointerId);
     const current = gesture.current;
     gesture.current = null;
     if (current?.kind === "pan" && !current.moved && event.button === 0) {
@@ -589,7 +627,7 @@ export function Game({ world }: { world: WorldInfo }) {
         setPending({ $type: "RazeRequest", x, y });
         return;
       }
-      const id = map?.pick(...current.from) ?? null;
+      const id = map?.pick(...current.from, event.pointerType === "touch" ? TOUCH_REACH : undefined) ?? null;
       if (id !== null) follow(id);
     }
     if (current?.kind === "fence" && current.moved && draft !== null) {
@@ -608,14 +646,14 @@ export function Game({ world }: { world: WorldInfo }) {
   };
 
   return (
-    <div className={`game ${tab === null ? "" : "exploring"}`}>
+    <div className={`game ${tab === null ? "" : "exploring"} showing-${tab === null ? (panel ?? "map") : "explore"}`}>
       <div
         ref={host}
         className={`map tool-${tool}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={cancel}
+        onPointerCancel={onPointerCancel}
         onWheel={onWheel}
         onContextMenu={(event) => event.preventDefault()}
       />
@@ -687,10 +725,31 @@ export function Game({ world }: { world: WorldInfo }) {
           selected={selected}
         />
       )}
+      <nav className="tabs" aria-label="panels">
+        {PANELS.map(([name, text]) => {
+          const open = tab === null && panel === name;
+          return (
+            <button key={name} className={open ? "active" : ""} aria-pressed={open} onClick={() => showPanel(open ? null : name)}>
+              {text}
+              {name === "species" && hint === "species" && !open && <span className="unseen" aria-label="something new" />}
+            </button>
+          );
+        })}
+        <button className={tab === null ? "" : "active"} aria-pressed={tab !== null} onClick={() => setTab(tab === null ? "population" : null)}>
+          Explore
+        </button>
+      </nav>
       {briefing && scenario !== null && <Briefing scenario={scenario} first={seen?.briefing === false} onClose={closeBriefing} />}
     </div>
   );
 }
+
+/** The panels a phone's tab bar switches between, beside Explore. */
+const PANELS: readonly (readonly [Panel, string])[] = [
+  ["tools", "Act"],
+  ["species", "Species"],
+  ["legend", "View"],
+];
 
 /** What a landed intervention did, by its recorded name: "Fence built", "Cull done". */
 const DONE: Readonly<Record<string, string>> = { fence: "built", cull: "done", hunters: "released" };

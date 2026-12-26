@@ -8,7 +8,7 @@ import { Application, Container, Graphics, Particle, ParticleContainer, Sprite, 
 import type { BarrierView, FieldView, TerrainView, WorldInfo } from "../api/values";
 import { blendInto, died, pair, type Pairing, type Positions } from "../world/frames";
 import { blendPeriod } from "../world/pace";
-import { type Camera, fit, TOP_INSET, toScreen } from "./camera";
+import { type Camera, fit, roomOn, toScreen } from "./camera";
 import { type Tints, UNKNOWN } from "./colours";
 import { fenceSegments, type Segment } from "./fence";
 import { LAYERS, layerPixels } from "./layers";
@@ -16,6 +16,9 @@ import { CASING, FENCE } from "./palette";
 import { terrainPixels } from "./terrain";
 
 /** Pixels: a dot's fill radius, and the casing ring's width around it. */
+/** Screen pixels drawn per CSS pixel. A phone packs two or three, and drawn at one the dots and
+ * fences blur; past two the difference is not visible and the canvas costs more to fill. */
+const DENSITY = Math.min(2, Math.ceil(window.devicePixelRatio));
 const DOT_RADIUS = 2.5;
 const CASING_WIDTH = 1;
 /** Milliseconds a death stays marked, and half the mark's width in pixels. */
@@ -42,7 +45,7 @@ function gridSprite(pixels: { rows: number; cols: number; rgba: Uint8ClampedArra
 }
 
 function disc(radius: number): Texture {
-  const size = Math.ceil(radius * 2) + 2;
+  const size = (Math.ceil(radius * 2) + 2) * DENSITY;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -50,9 +53,9 @@ function disc(radius: number): Texture {
   if (context === null) throw new Error("no 2D context to draw a dot texture with");
   context.fillStyle = "#ffffff";
   context.beginPath();
-  context.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
+  context.arc(size / 2, size / 2, radius * DENSITY, 0, Math.PI * 2);
   context.fill();
-  return Texture.from(canvas);
+  return Texture.from({ resource: canvas, resolution: DENSITY });
 }
 
 export class MapRenderer {
@@ -78,6 +81,8 @@ export class MapRenderer {
   /** The world's rate, which bounds how long a blend may take (`blendPeriod`). */
   ticksPerSecond = 1;
   camera: Camera;
+  /** Whether the camera is still the fitted one, not one the player moved. */
+  private fitted = true;
   /** Whether a death is marked where it happened. */
   showDeaths = true;
   private layer: Sprite | null = null;
@@ -91,17 +96,22 @@ export class MapRenderer {
   private constructor(app: Application, world: WorldInfo) {
     this.app = app;
     this.world = world;
-    this.camera = fit(world, { width: app.screen.width, height: app.screen.height }, TOP_INSET);
+    this.camera = fit(world, app.screen, roomOn(app.screen));
     // The ring's colour moves too: a selected species dims everyone else's ring with their fill.
     this.casing = new ParticleContainer({ dynamicProperties: { position: true, color: true } });
     this.fill = new ParticleContainer({ dynamicProperties: { position: true, color: true } });
     app.stage.addChild(this.ground, this.fences, this.casing, this.fill, this.marks, this.ring, this.draft);
     app.ticker.add(() => this.draw());
+    // A phone turned on its side, or a resized window, keeps showing the whole world until the
+    // player has chosen a view of their own.
+    app.renderer.on("resize", () => {
+      if (this.fitted) this.fitView();
+    });
   }
 
   static async create(host: HTMLElement, world: WorldInfo): Promise<MapRenderer> {
     const app = new Application();
-    await app.init({ resizeTo: host, background: 0x1d1f1c, antialias: true, preference: "webgl" });
+    await app.init({ resizeTo: host, background: 0x1d1f1c, antialias: true, preference: "webgl", resolution: DENSITY, autoDensity: true });
     host.appendChild(app.canvas);
     return new MapRenderer(app, world);
   }
@@ -112,15 +122,17 @@ export class MapRenderer {
 
   /** The whole world, centred, at the current size. */
   fitView(): void {
-    this.setCamera(fit(this.world, { width: this.app.screen.width, height: this.app.screen.height }, TOP_INSET));
+    this.setCamera(fit(this.world, this.app.screen, roomOn(this.app.screen)));
+    this.fitted = true;
   }
 
   /** The scale at which the world fits, pixels per world unit: the zoom bounds are read off it. */
   fitScale(): number {
-    return fit(this.world, { width: this.app.screen.width, height: this.app.screen.height }, TOP_INSET).scale;
+    return fit(this.world, this.app.screen, roomOn(this.app.screen)).scale;
   }
 
   setCamera(camera: Camera): void {
+    this.fitted = false;
     this.camera = camera;
     this.ground.position.set(-camera.left * camera.scale, -camera.top * camera.scale);
     this.ground.scale.set(camera.scale);
@@ -131,7 +143,8 @@ export class MapRenderer {
   setTerrain(view: TerrainView): void {
     this.ground.removeChildren();
     this.ground.addChild(gridSprite(terrainPixels(view), this.world.cell_size));
-    this.setCamera(this.camera);
+    if (this.fitted) this.fitView();
+    else this.setCamera(this.camera);
   }
 
   /** Tint the ground by one of the world's fields, or show it bare. */
@@ -152,13 +165,13 @@ export class MapRenderer {
     this.fill.visible = shown;
   }
 
-  /** The animal drawn nearest a screen point, by id, or null if none is close. */
-  pick(px: number, py: number): number | null {
+  /** The animal drawn nearest a screen point, by id, or null if none is within `reach` pixels. */
+  pick(px: number, py: number, reach = PICK_REACH): number | null {
     if (this.pairing === null || !this.fill.visible) return null;
     const { left, top, scale } = this.camera;
     const { ids } = this.pairing.next;
     let best: number | null = null;
-    let nearest = PICK_REACH;
+    let nearest = reach;
     for (let i = 0; i < ids.length; i++) {
       const away = Math.hypot(((this.x[i] as number) - left) * scale - px, ((this.y[i] as number) - top) * scale - py);
       if (away < nearest) [best, nearest] = [ids[i] as number, away];
@@ -178,7 +191,7 @@ export class MapRenderer {
     const { scale } = this.camera;
     this.setCamera({
       scale,
-      left: (this.x[this.followedAt] as number) - this.app.screen.width / 2 / scale,
+      left: (this.x[this.followedAt] as number) - (this.app.screen.width - roomOn(this.app.screen).right) / 2 / scale,
       // Above the middle, because the Explore panel covers the foot of the map.
       top: (this.y[this.followedAt] as number) - this.app.screen.height / 3 / scale,
     });

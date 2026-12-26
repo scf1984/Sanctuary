@@ -2255,6 +2255,14 @@ built in #306. It lives in `clients/web`:
 - **A cull is asked for on its species' row** (#28), since it thins a species rather than a place.
   A count, capped at what the guard allows, is priced as it is typed and committed only by a
   confirm, as a fence is. Breeding hunters (#164) is the button beside it, with the same form.
+- **One client that adapts to a phone, not a second one** (#378). Up to 900 px wide or 480 px tall,
+  the panels take turns behind a tab bar (Act, Species, View, Explore), because side by side they
+  cover the map. Upright, the open panel lies over the foot of the map; on its side, tabs and panel
+  stand at the right. `isCompact` and `roomOn` (`map/camera.ts`) decide what a fitted world may
+  use, and the stylesheet asks the same query, so the two change together. **One finger does what
+  the chosen tool does, and two always pan and zoom**, so a fence can be drawn and the map moved
+  without switching tools. A second finger landing drops the box the first had begun. The map is
+  drawn at up to two screen pixels per CSS pixel, or a phone's dots blur.
 - **A scenario has a goal panel and an onboarding** (#317, decisions 6 and 7). The goal panel sits
   above the tools: the goal, how far the founding species' groups have drifted, and once split,
   which two species must live until when. A briefing opens by itself the first time a browser

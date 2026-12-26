@@ -14,18 +14,38 @@ export interface Extent {
   readonly height: number;
 }
 
-/** Pixels kept clear at the screen's top for the status bar, so a fitted world starts below it. */
-export const TOP_INSET = 56;
+/** The part of the screen a fitted world may use: pixels the panels keep on each side. */
+export interface Room {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  /** Where spare height goes: around the world, or all of it below, where a phone's panel opens. */
+  readonly align: "middle" | "top";
+}
 
-/** The whole world, centred and as large as fits below `top` pixels kept clear. */
-export function fit(world: Extent, screen: Extent, top = 0): Camera {
-  const height = Math.max(1, screen.height - top);
-  const scale = Math.min(screen.width / world.width, height / world.height);
-  return {
-    scale,
-    left: (world.width - screen.width / scale) / 2,
-    top: (world.height - height / scale) / 2 - top / scale,
-  };
+const WHOLE: Room = { top: 0, right: 0, bottom: 0, align: "middle" };
+
+/** Whether the panels take turns behind a tab bar instead of standing around the map (#378). The
+ * stylesheet asks the same question in the same numbers, so the two must change together. */
+export function isCompact(screen: Extent): boolean {
+  return screen.width <= 900 || screen.height <= 480;
+}
+
+/** What the panels leave of a screen. Upright, a phone's panel opens over the foot of the map; on
+ * its side there is no height to spare, so the tab bar and the panel stand at the right. */
+export function roomOn(screen: Extent): Room {
+  if (!isCompact(screen)) return { ...WHOLE, top: 56 };
+  if (screen.width > screen.height) return { top: 46, right: 356, bottom: 0, align: "middle" };
+  return { top: 84, right: 0, bottom: 60, align: "top" };
+}
+
+/** The whole world, as large as fits in `room`. */
+export function fit(world: Extent, screen: Extent, room: Room = WHOLE): Camera {
+  const width = Math.max(1, screen.width - room.right);
+  const height = Math.max(1, screen.height - room.top - room.bottom);
+  const scale = Math.min(width / world.width, height / world.height);
+  const spare = room.align === "top" ? 0 : (height / scale - world.height) / 2;
+  return { scale, left: (world.width - width / scale) / 2, top: -spare - room.top / scale };
 }
 
 export function toScreen(camera: Camera, x: number, y: number): [number, number] {
@@ -53,4 +73,20 @@ export function zoomAt(
   const scale = Math.min(bounds.max, Math.max(bounds.min, camera.scale * factor));
   const [wx, wy] = toWorld(camera, px, py);
   return { scale, left: wx - px / scale, top: wy - py / scale };
+}
+
+type Point = readonly [number, number];
+
+/** Moved and zoomed by two fingers going from `before` to `after`: the ground stays under both. */
+export function pinch(
+  camera: Camera,
+  before: readonly [Point, Point],
+  after: readonly [Point, Point],
+  bounds: { readonly min: number; readonly max: number },
+): Camera {
+  const middle = ([a, b]: readonly [Point, Point]): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  // Two fingers on one spot are no distance apart, and a ratio against nothing would leap.
+  const apart = ([a, b]: readonly [Point, Point]) => Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  const [from, to] = [middle(before), middle(after)];
+  return zoomAt(pan(camera, to[0] - from[0], to[1] - from[1]), apart(after) / apart(before), to[0], to[1], bounds);
 }

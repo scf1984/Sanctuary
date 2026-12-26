@@ -296,19 +296,6 @@ button:disabled {
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
-  .tools {
-    top: auto;
-    bottom: 12px;
-    right: 12px;
-    width: calc(100% - 24px);
-  }
-
-  .legend {
-    display: none;
-  }
-}
-
 /* The lineage list (#314): left, above the legend, scrolling when the tree outgrows it. */
 .species {
   position: absolute;
@@ -467,13 +454,6 @@ button:disabled {
 .species .cull .actions {
   display: flex;
   gap: 6px;
-}
-
-@media (max-width: 640px) {
-  .species {
-    width: calc(100% - 24px);
-    max-height: 35%;
-  }
 }
 
 /* The scenario's goal (#317): top of the right-hand panel, above the tools it asks the player to use. */
@@ -938,8 +918,260 @@ button:disabled {
   font-weight: 700;
 }
 
-@media (max-width: 640px) {
+/* -- phones (#378) ---------------------------------------------------------------------------------
+
+   One panel at a time, chosen from a tab bar, because side by side they cover the map. The query is
+   `isCompact` in map/camera.ts, and the sizes below are the room `roomOn` leaves for them: change
+   them together. */
+.tabs,
+.by-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .by-mouse {
+    display: none;
+  }
+
+  .by-touch {
+    display: inline;
+  }
+}
+
+@media (max-width: 900px), (max-height: 480px) {
+  /* The visible height, which a phone's address bar changes. */
+  .game {
+    bottom: auto;
+    height: 100dvh;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .wide,
+  .explore-open {
+    display: none;
+  }
+
+  .bar {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 84px;
+    gap: 0 12px;
+    align-content: center;
+    padding: 0 12px;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    white-space: nowrap;
+  }
+
+  /* The dot alone says "live"; words come back when it is not. */
+  .bar .link.on {
+    font-size: 0;
+  }
+
+  /* On a row of its own, the pace has room for buttons a thumb can hit. */
+  .bar .anchor {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .bar .pace button {
+    min-width: 52px;
+    min-height: 34px;
+    font-size: 14px;
+  }
+
+  .tabs {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    display: flex;
+    height: calc(60px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background: #1d1f1c;
+    border-top: 1px solid var(--edge);
+  }
+
+  .tabs button {
+    position: relative;
+    flex: 1;
+    background: none;
+    border: none;
+    border-radius: 0;
+    color: var(--ink-soft);
+  }
+
+  .tabs button.active {
+    color: var(--ink);
+    background: rgba(143, 131, 224, 0.22);
+  }
+
+  .tabs .unseen {
+    position: absolute;
+    top: 12px;
+    width: 8px;
+    height: 8px;
+    margin-left: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .tools,
+  .species,
+  .legend {
+    display: none;
+  }
+
+  .showing-tools .tools,
+  .showing-species .species,
+  .showing-legend .legend,
   .explore {
-    left: 12px;
+    display: block;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    width: auto;
+    height: auto;
+    max-height: 42%;
+    overflow-y: auto;
+    background: rgba(24, 26, 23, 0.95);
+  }
+
+  /* The tools first: a price and its confirm must not wait below the goal's text. */
+  .showing-tools .tools {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tools .goal {
+    order: 1;
+    margin: 10px 0 0;
+    padding: 10px 0 0;
+    border-top: 1px solid var(--edge);
+    border-bottom: none;
+  }
+
+  .showing-explore .explore {
+    display: flex;
+    height: 50%;
+    max-height: none;
+    overflow: hidden;
+  }
+
+  .explore nav {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .explore nav button {
+    padding: 5px 8px;
+  }
+
+  .game button,
+  .legend select {
+    min-height: 40px;
+  }
+
+  .game .pick {
+    min-width: 40px;
+  }
+
+  .game .link-button,
+  .game .dismiss {
+    min-width: 40px;
+  }
+
+  /* Smaller than 16px, and iOS zooms the page into the field as it takes focus. */
+  .game input:not([type="checkbox"]),
+  .game select {
+    min-height: 40px;
+    font-size: 16px;
+  }
+
+  .game input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+
+  .banner {
+    top: 92px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    z-index: 5;
+  }
+
+  .notices,
+  .game.exploring .notices {
+    top: 92px;
+    right: 8px;
+    bottom: auto;
+    left: 8px;
+    max-width: none;
+    z-index: 5;
+    pointer-events: none;
+  }
+
+  .hint-bubble.below {
+    width: min(300px, calc(100vw - 24px));
+    white-space: normal;
+  }
+}
+
+/* A phone on its side: no height to spare, so the tabs and the panel stand at the right. */
+@media (max-width: 900px) and (orientation: landscape), (max-height: 480px) and (orientation: landscape) {
+  .bar {
+    height: 46px;
+    right: 0;
+    flex-wrap: nowrap;
+  }
+
+  .bar .anchor {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .tabs {
+    top: 46px;
+    left: auto;
+    flex-direction: column;
+    width: calc(76px + env(safe-area-inset-right));
+    height: auto;
+    padding: 0 env(safe-area-inset-right) 0 0;
+    border-top: none;
+    border-left: 1px solid var(--edge);
+  }
+
+  .tabs button {
+    padding: 0;
+  }
+
+  .showing-tools .tools,
+  .showing-species .species,
+  .showing-legend .legend,
+  .showing-explore .explore {
+    top: 54px;
+    right: calc(84px + env(safe-area-inset-right));
+    bottom: auto;
+    left: auto;
+    width: 264px;
+    max-height: calc(100% - 62px);
+  }
+
+  .showing-explore .explore {
+    width: min(420px, 55%);
+    height: calc(100% - 62px);
+  }
+
+  .banner,
+  .notices,
+  .game.exploring .notices {
+    top: 54px;
+    right: 356px;
   }
 }

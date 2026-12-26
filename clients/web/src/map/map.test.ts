@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BarrierView, Column, TerrainView } from "../api/values";
-import { fit, pan, toScreen, toWorld, zoomAt } from "./camera";
+import { fit, isCompact, pan, pinch, roomOn, toScreen, toWorld, zoomAt } from "./camera";
 import { builtFences, fenceEdits, fenceRequest, fenceSegments } from "./fence";
 import { dotTints, UNKNOWN } from "./colours";
 import { CASING, CONDITION_RAMP, conditionStep, DIMMED_FILL, SPECIES_PALETTE, speciesColor } from "./palette";
@@ -154,10 +154,59 @@ describe("terrain", () => {
 
 describe("fitting below the status bar", () => {
   it("starts the world below the inset and still shows all of it", () => {
-    const camera = fit({ width: 100, height: 100 }, { width: 400, height: 456 }, 56);
+    const camera = fit({ width: 100, height: 100 }, { width: 400, height: 456 }, { top: 56, right: 0, bottom: 0, align: "middle" });
     expect(camera.scale).toBe(4);
     expect(toScreen(camera, 50, 0)[1]).toBeCloseTo(56);
     expect(toScreen(camera, 50, 100)[1]).toBeCloseTo(456);
+  });
+});
+
+describe("fitting on a phone", () => {
+  const world = { width: 80, height: 80 };
+  const corners = (screen: { width: number; height: number }) => {
+    const camera = fit(world, screen, roomOn(screen));
+    return [toScreen(camera, 0, 0), toScreen(camera, 80, 80)] as const;
+  };
+
+  it("fills an upright phone's width, right under the bar, and clears the tabs", () => {
+    const [from, to] = corners({ width: 390, height: 844 });
+    expect(from[0]).toBeCloseTo(0);
+    expect(to[0]).toBeCloseTo(390);
+    expect(from[1]).toBeCloseTo(84);
+    expect(to[1]).toBeLessThan(844 - 60);
+  });
+
+  it("keeps a phone on its side clear of the panel at the right", () => {
+    const [from, to] = corners({ width: 844, height: 390 });
+    expect(from[0]).toBeGreaterThanOrEqual(0);
+    expect(to[0]).toBeLessThanOrEqual(844 - 356);
+    expect(to[1]).toBeLessThanOrEqual(390);
+  });
+
+  it("leaves a desktop window as it was", () => {
+    expect(isCompact({ width: 1280, height: 800 })).toBe(false);
+    expect(roomOn({ width: 1280, height: 800 })).toEqual({ top: 56, right: 0, bottom: 0, align: "middle" });
+  });
+});
+
+describe("pinch", () => {
+  const camera = { left: 10, top: 20, scale: 4 };
+  const bounds = { min: 1, max: 64 };
+
+  it("keeps the ground under both fingers", () => {
+    const after = pinch(camera, [[100, 100], [200, 100]], [[80, 150], [280, 150]], bounds);
+    expect(after.scale).toBeCloseTo(8);
+    for (const [was, is] of [[[100, 100], [80, 150]], [[200, 100], [280, 150]]] as const) {
+      const [wx, wy] = toWorld(camera, was[0]!, was[1]!);
+      const [px, py] = toScreen(after, wx, wy);
+      expect(px).toBeCloseTo(is[0]!);
+      expect(py).toBeCloseTo(is[1]!);
+    }
+  });
+
+  it("only moves when the fingers keep their distance, and survives them meeting", () => {
+    expect(pinch(camera, [[100, 100], [200, 100]], [[110, 100], [210, 100]], bounds)).toEqual(pan(camera, 10, 0));
+    expect(Number.isFinite(pinch(camera, [[5, 5], [5, 5]], [[5, 5], [5, 5]], bounds).scale)).toBe(true);
   });
 });
 
