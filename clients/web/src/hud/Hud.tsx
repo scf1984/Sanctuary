@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 
-import type { FenceRequest, Pace, Progress, Quote, ScenarioReport, SpeciesReport, Status, WorldInfo } from "../api/values";
+import type { FenceRequest, Pace, Progress, Quote, RazeRequest, ScenarioReport, SpeciesReport, Status, WorldInfo } from "../api/values";
 import type { Tool } from "../Game";
 import type { HintId } from "../world/onboarding";
 import { compact } from "./Chart";
@@ -54,12 +54,12 @@ interface Props {
   showDeaths: boolean;
   onShowDeaths: (show: boolean) => void;
   draft: FenceRequest | null;
-  pending: FenceRequest | null;
+  pending: FenceRequest | RazeRequest | null;
   quote: Quote | null;
   balance: number | null;
   /** Currency units a tick, at the last metrics sample (#308). */
   incomePerTick: number | null;
-  onBuild: () => void;
+  onConfirm: () => void;
   onCancel: () => void;
   notices: readonly Notice[];
   failure: string | null;
@@ -79,6 +79,7 @@ const number = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits:
 
 export function Hud(props: Props) {
   const { world, status, progress, connected } = props;
+  const removing = props.pending?.$type === "RazeRequest";
   const catchingUp = progress !== null && progress.done < progress.owed;
   return (
     <>
@@ -140,6 +141,9 @@ export function Hud(props: Props) {
           <button className={props.tool === "fence" ? "active" : ""} onClick={() => props.onTool("fence")} title="drag a box to fence it in (F)">
             Fence
           </button>
+          <button className={props.tool === "remove" ? "active" : ""} onClick={() => props.onTool("remove")} title="click inside a pen to take its fence down">
+            Remove
+          </button>
           <button onClick={props.onFit} title="show the whole world">
             Fit
           </button>
@@ -154,11 +158,16 @@ export function Hud(props: Props) {
             <span className="by-touch">Two fingers pan and zoom.</span>
           </p>
         )}
-        {(props.draft !== null || props.pending !== null) && <Price quote={props.quote} balance={props.balance} />}
+        {props.tool === "remove" && props.pending === null && (
+          <p className="hint">Choose a place inside a pen to take its fence down. Whoever is inside can then walk out. Drag pans.</p>
+        )}
+        {(props.draft !== null || props.pending !== null) && (
+          <Price quote={props.quote} balance={props.balance} after={removing ? "" : " Taking it down later costs again."} />
+        )}
         {props.pending !== null && (
           <div className="group confirm">
-            <button className="primary" disabled={props.quote === null || props.quote.refusal !== null} onClick={props.onBuild}>
-              Build fence{props.quote !== null && props.quote.refusal === null ? ` for ${number(props.quote.cost)}` : ""}
+            <button className="primary" disabled={props.quote === null || props.quote.refusal !== null} onClick={props.onConfirm}>
+              {removing ? "Take fence down" : "Build fence"}{props.quote !== null && props.quote.refusal === null ? ` for ${number(props.quote.cost)}` : ""}
             </button>
             <button onClick={props.onCancel}>Cancel</button>
           </div>
@@ -277,13 +286,13 @@ function PaceControls({ pace, speeds, connected, onPace, onTogglePause }: Props 
   );
 }
 
-function Price({ quote, balance }: { quote: Quote | null; balance: number | null }) {
+function Price({ quote, balance, after }: { quote: Quote | null; balance: number | null; after: string }) {
   if (quote === null) return <p className="price">Pricing…</p>;
   if (quote.refusal !== null) return <p className="price refused">Not possible: {quote.refusal}</p>;
   return (
     <p className="price">
       Costs <strong>{number(quote.cost)}</strong>
-      {balance !== null && <> of {number(balance)}</>}. It cannot be taken down.
+      {balance !== null && <> of {number(balance)}</>}.{after}
     </p>
   );
 }

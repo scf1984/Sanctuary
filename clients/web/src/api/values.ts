@@ -139,6 +139,13 @@ export interface Quote {
   readonly $type: "Quote";
   readonly cost: number;
   readonly refusal: string | null;
+  readonly wire: BarrierView | null;
+}
+
+export interface RazeRequest {
+  readonly $type: "RazeRequest";
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface Record {
@@ -249,7 +256,7 @@ export interface WorldInfo {
 }
 
 /** What a client may ask a world to do (POST /quote, POST /request). */
-export type Request = CullRequest | FenceRequest | IntroduceRequest;
+export type Request = CullRequest | FenceRequest | IntroduceRequest | RazeRequest;
 
 /** Every tagged value the wire carries. */
-export type Value = Column | BarrierView | ClusterView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | IntroduceRequest | Ledger | Pace | PaceRequest | Progress | Quote | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | TraitDistribution | TraitsReport | WorldInfo;
+export type Value = Column | BarrierView | ClusterView | ConditionView | CullRequest | DriveShare | EntityReport | FenceRequest | FieldView | Frame | GeneReading | IntroduceRequest | Ledger | Pace | PaceRequest | Progress | Quote | RazeRequest | Record | Sample | ScenarioReport | SpeciesNameRequest | SpeciesReport | Status | TerrainView | TraitDistribution | TraitsReport | WorldInfo;

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import api
-from api import Column, CullRequest, FenceRequest, IntroduceRequest, wire
+from api import Column, CullRequest, FenceRequest, IntroduceRequest, RazeRequest, wire
 from tests.api.test_session import session_on
 
 
@@ -42,7 +42,12 @@ def test_every_read_comes_back_equal(session):
 
 
 def test_requests_come_back_equal():
-    for request in (CullRequest(0, 3), IntroduceRequest(0, 40), FenceRequest(1.0, 2.0, 9.5, 7.25)):
+    for request in (
+        CullRequest(0, 3),
+        IntroduceRequest(0, 40),
+        FenceRequest(1.0, 2.0, 9.5, 7.25),
+        RazeRequest(3.5, 4.0),
+    ):
         assert wire.loads(wire.dumps(request)) == request
 
 
@@ -74,7 +79,7 @@ def test_a_value_the_boundary_does_not_carry_is_refused_on_the_way_out():
 
 def test_non_finite_numbers_are_refused_rather_than_sent_to_a_browser_that_cannot_parse_them():
     with pytest.raises(ValueError):
-        wire.dumps(api.Quote(cost=float("inf"), refusal=None))
+        wire.dumps(api.Quote(cost=float("inf"), refusal=None, wire=None))
 
 
 def test_the_text_is_plain_json():
@@ -151,10 +156,10 @@ class TestADecodedValueIsTheTypeItsFieldsDeclare:
             wire.decode(info)
 
     def test_an_optional_field_takes_none_or_its_type_and_nothing_else(self):
-        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":null}') == api.Quote(cost=1.0, refusal=None)
-        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":"no"}') == api.Quote(cost=1.0, refusal="no")
+        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":null,"wire":null}') == api.Quote(cost=1.0, refusal=None, wire=None)
+        assert wire.loads(b'{"$type":"Quote","cost":1,"refusal":"no","wire":null}') == api.Quote(cost=1.0, refusal="no", wire=None)
         with pytest.raises(TypeError, match="refusal"):
-            wire.loads(b'{"$type":"Quote","cost":1,"refusal":3}')
+            wire.loads(b'{"$type":"Quote","cost":1,"refusal":3,"wire":null}')
 
     def test_column_bytes_must_be_base64(self):
         with pytest.raises(ValueError, match="data"):

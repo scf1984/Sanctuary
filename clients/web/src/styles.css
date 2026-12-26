@@ -39,6 +39,10 @@ body,
   cursor: crosshair;
 }
 
+.map.tool-remove {
+  cursor: pointer;
+}
+
 .map canvas {
   display: block;
 }
@@ -135,6 +139,7 @@ body,
 
 .group {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 

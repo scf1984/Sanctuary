@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as client from "./api/client";
-import type { ClusterView, FenceRequest, Ledger, Pace, Progress, Quote, Sample, ScenarioReport, SpeciesReport, Status, TraitsReport, WorldInfo } from "./api/values";
+import type { ClusterView, FenceRequest, Ledger, Pace, Progress, Quote, RazeRequest, Sample, ScenarioReport, SpeciesReport, Status, TraitsReport, WorldInfo } from "./api/values";
 import { decodeColumn } from "./api/wire";
 import { Explore, type Followed, type Tab } from "./hud/Explore";
 import { Briefing, Hint, HINT_TEXT } from "./hud/Goal";
@@ -13,7 +13,7 @@ import { Hud, type Notice } from "./hud/Hud";
 import { SpeciesPanel } from "./hud/Species";
 import { pan, pinch, toWorld, zoomAt } from "./map/camera";
 import { dotTints, SPECIES_MODE } from "./map/colours";
-import { builtFences, fenceRequest } from "./map/fence";
+import { builtFences, fenceEdits, fenceRequest } from "./map/fence";
 import { MapRenderer } from "./map/renderer";
 import { describeFailures, failed, NO_FAILURES, recovered, type Failures } from "./world/failures";
 import { takingRequest, type Taking } from "./world/cull";
@@ -23,7 +23,7 @@ import { newSplits, speciesLabel, speciesSeries } from "./world/lineage";
 import { currentHint, markDone, readSeen, writeSeen, type HintId, type Seen } from "./world/onboarding";
 import { speeds } from "./world/pace";
 
-export type Tool = "look" | "fence";
+export type Tool = "look" | "fence" | "remove";
 
 /** How far the map may zoom in, pixels per world unit. Out, it stops at a quarter of the fit. */
 const MAX_SCALE = 64;
@@ -61,7 +61,7 @@ export function Game({ world }: { world: WorldInfo }) {
   const [mode, setMode] = useState<string>(world.conditions[0] ?? "hunger");
   const [tool, setTool] = useState<Tool>("look");
   const [draft, setDraft] = useState<FenceRequest | null>(null);
-  const [pending, setPending] = useState<FenceRequest | null>(null);
+  const [pending, setPending] = useState<FenceRequest | RazeRequest | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -95,7 +95,7 @@ export function Game({ world }: { world: WorldInfo }) {
 
   /** How many ledger records the player has been shown. */
   const known = useRef<number | null>(null);
-  /** How many built fences the barriers on the map include, or null before they are first read. */
+  /** How many fence edits the barriers on the map include, or null before they are first read. */
   const drawnFences = useRef<number | null>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -277,12 +277,12 @@ export function Game({ world }: { world: WorldInfo }) {
         // another tab or the viewer is drawn too. The count moves only once the barriers are on the
         // map, so a failed read is tried again at the next refresh.
         const map = renderer.current;
-        const built = builtFences(next.records);
-        if (map !== null && built !== drawnFences.current) {
+        const edits = fenceEdits(next.records);
+        if (map !== null && edits !== drawnFences.current) {
           const view = await client.barriers();
           if (renderer.current === map) {
             map.setBarriers(view);
-            drawnFences.current = built;
+            drawnFences.current = edits;
           }
         }
       }),
@@ -473,7 +473,7 @@ export function Game({ world }: { world: WorldInfo }) {
     const timer = setTimeout(() => {
       client.quote(priced).then(
         (answer) => current && setQuote(answer),
-        (error: unknown) => current && setQuote({ $type: "Quote", cost: 0, refusal: String(error) }),
+        (error: unknown) => current && setQuote({ $type: "Quote", cost: 0, refusal: String(error), wire: null }),
       );
     }, QUOTE_DELAY);
     return () => {
@@ -484,8 +484,10 @@ export function Game({ world }: { world: WorldInfo }) {
 
   useEffect(() => {
     const map = renderer.current;
-    map?.setDraft(priced === null ? null : [priced.first_x, priced.first_y, priced.second_x, priced.second_y]);
+    map?.setDraft(priced?.$type === "FenceRequest" ? [priced.first_x, priced.first_y, priced.second_x, priced.second_y] : null);
   }, [priced]);
+
+  useEffect(() => renderer.current?.setCondemned(quote?.wire ?? null), [quote]);
 
   const cancel = useCallback(() => {
     gesture.current = null;
@@ -493,11 +495,21 @@ export function Game({ world }: { world: WorldInfo }) {
     setPending(null);
   }, []);
 
-  const build = useCallback(async () => {
+  /** Take up a tool, dropping whatever the last one had left unconfirmed. */
+  const chooseTool = useCallback(
+    (next: Tool) => {
+      cancel();
+      setTool(next);
+    },
+    [cancel],
+  );
+
+  const confirm = useCallback(async () => {
     if (pending === null) return;
     try {
       await client.request(pending);
-      notify({ tone: "info", text: "Fence queued: it goes up at the next tick." });
+      const removal = pending.$type === "RazeRequest";
+      notify({ tone: "info", text: removal ? "Removal queued: the fence comes down at the next tick." : "Fence queued: it goes up at the next tick." });
     } catch (error) {
       notify({ tone: "refused", text: error instanceof client.Refused ? error.message : String(error) });
     }
@@ -531,7 +543,7 @@ export function Game({ world }: { world: WorldInfo }) {
         event.target instanceof HTMLInputElement ? "input" : event.target instanceof HTMLButtonElement ? "button" : "other";
       const hotkey = hotkeyFor(event.key, target, briefing);
       if (hotkey === "cancel") cancel();
-      if (hotkey === "fence") setTool((t) => (t === "fence" ? "look" : "fence"));
+      if (hotkey === "fence") chooseTool(tool === "fence" ? "look" : "fence");
       if (hotkey === "pause") {
         event.preventDefault();
         togglePause();
@@ -539,7 +551,7 @@ export function Game({ world }: { world: WorldInfo }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cancel, togglePause, briefing]);
+  }, [cancel, chooseTool, tool, togglePause, briefing]);
 
   const showPanel = (next: Panel | null) => {
     setTab(null);
@@ -565,7 +577,8 @@ export function Game({ world }: { world: WorldInfo }) {
       setDraft(null);
       return;
     }
-    if (pending !== null) return;
+    // A drawn fence waits where it is for its answer; choosing another pen to open does not.
+    if (pending?.$type === "FenceRequest") return;
     gesture.current =
       tool === "fence" && event.button === 0
         ? { kind: "fence", from: toWorld(map.camera, x, y), x, y, moved: false }
@@ -608,11 +621,17 @@ export function Game({ world }: { world: WorldInfo }) {
     const current = gesture.current;
     gesture.current = null;
     if (current?.kind === "pan" && !current.moved && event.button === 0) {
-      const id = renderer.current?.pick(...current.from, event.pointerType === "touch" ? TOUCH_REACH : undefined) ?? null;
+      const map = renderer.current;
+      if (tool === "remove" && map !== null) {
+        const [x, y] = toWorld(map.camera, ...current.from);
+        setPending({ $type: "RazeRequest", x, y });
+        return;
+      }
+      const id = map?.pick(...current.from, event.pointerType === "touch" ? TOUCH_REACH : undefined) ?? null;
       if (id !== null) follow(id);
     }
     if (current?.kind === "fence" && current.moved && draft !== null) {
-      // A fence cannot be taken back once built (§3.3), so a release asks rather than builds.
+      // A fence costs to build and again to take down (#376), so a release asks rather than builds.
       setPending(draft);
     } else if (current?.kind === "fence") {
       setDraft(null);
@@ -650,7 +669,7 @@ export function Game({ world }: { world: WorldInfo }) {
         mode={mode}
         onMode={setMode}
         tool={tool}
-        onTool={setTool}
+        onTool={chooseTool}
         onFit={() => renderer.current?.fitView()}
         exploring={tab !== null}
         onExplore={() => setTab((open) => (open === null ? "population" : null))}
@@ -666,7 +685,7 @@ export function Game({ world }: { world: WorldInfo }) {
         quote={quote}
         balance={ledger?.balance ?? null}
         incomePerTick={ledger?.income_per_tick ?? null}
-        onBuild={build}
+        onConfirm={confirm}
         onCancel={cancel}
         notices={notices}
         failure={describeFailures(failures)}

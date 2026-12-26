@@ -69,6 +69,7 @@ export class MapRenderer {
   private readonly casingTexture = disc(DOT_RADIUS + CASING_WIDTH);
   private readonly fillTexture = disc(DOT_RADIUS);
   private segments: Segment[] = [];
+  private condemned: readonly Segment[] = [];
   private draftRect: readonly [number, number, number, number] | null = null;
   private pairing: Pairing | null = null;
   /** Blended positions, reused across drawn frames rather than allocated per frame. */
@@ -205,6 +206,12 @@ export class MapRenderer {
     this.drawFences();
   }
 
+  /** The wire a removal would take down, picked out over the rest, or null (#376). */
+  setCondemned(view: BarrierView | null): void {
+    this.condemned = view === null ? [] : fenceSegments(view, this.world.cell_size);
+    this.drawFences();
+  }
+
   /** A new frame to blend toward, with each animal's colours (`dotTints`), or null while they
    * cannot be known. The same tick again only repaints, which is how a new selection is shown. */
   setFrame(frame: Positions, tints: Tints | null, now: number): void {
@@ -309,13 +316,19 @@ export class MapRenderer {
 
   private drawFences(): void {
     this.fences.clear();
-    if (this.segments.length === 0) return;
-    for (const [x0, y0, x1, y1] of this.segments) {
-      const [a, b] = toScreen(this.camera, x0, y0);
-      const [c, d] = toScreen(this.camera, x1, y1);
-      this.fences.moveTo(a, b).lineTo(c, d);
+    // The condemned wire is cased in white under its own violet, so it reads as the same fence.
+    for (const [segments, width, color] of [
+      [this.condemned, 9, CASING],
+      [this.segments, 3, FENCE],
+    ] as const) {
+      if (segments.length === 0) continue;
+      for (const [x0, y0, x1, y1] of segments) {
+        const [a, b] = toScreen(this.camera, x0, y0);
+        const [c, d] = toScreen(this.camera, x1, y1);
+        this.fences.moveTo(a, b).lineTo(c, d);
+      }
+      this.fences.stroke({ width, color, cap: "square" });
     }
-    this.fences.stroke({ width: 3, color: FENCE, cap: "square" });
   }
 
   private drawDraft(): void {

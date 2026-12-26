@@ -213,6 +213,53 @@ class Barriers:
         self.revision += 1
         return int(self.blocked_north.sum() + self.blocked_west.sum()) - before
 
+    def pen_wire(self, x: float, y: float) -> tuple[np.ndarray, np.ndarray] | None:
+        """The edges `raze` would open for the world point `(x, y)`: two `(h, w) bool` masks, over
+        `blocked_north` and `blocked_west`. None where the point is not in a pen.
+
+        A pen is a sealed region other than the world's largest, which is the open land the fences
+        stand in. Its wire comes down only where it meets the **largest region beside it**: the land
+        around it, for an ordinary pen, or the pen it was built inside. Every other region keeps its
+        whole perimeter, so taking down one of two pens that share a side never opens the other, and
+        no wire is ever left standing with the same region on both sides of it.
+        """
+        regions = self.regions
+        row, col = self.terrain.cell_indices(np.array([x]), np.array([y]))
+        pen = int(regions[row[0], col[0]])
+        sizes = np.bincount(regions.ravel(), minlength=self.n_regions)
+        if pen == int(sizes.argmax()):
+            return None
+        north = np.zeros_like(self.blocked_north)
+        west = np.zeros_like(self.blocked_west)
+        beside_north = np.full_like(regions, pen)
+        beside_west = np.full_like(regions, pen)
+        # The region across each of the pen's edges, seen from whichever side the pen is on.
+        above, below = regions[:-1], regions[1:]
+        beside_north[1:] = np.where(below == pen, above, np.where(above == pen, below, pen))
+        left, right = regions[:, :-1], regions[:, 1:]
+        beside_west[:, 1:] = np.where(right == pen, left, np.where(left == pen, right, pen))
+        neighbours = np.unique(np.concatenate([beside_north.ravel(), beside_west.ravel()]))
+        neighbours = neighbours[neighbours != pen]
+        joined = int(neighbours[sizes[neighbours].argmax()])
+        north[beside_north == joined] = True
+        west[beside_west == joined] = True
+        # `enclose` also marks a pen's sides along the world's north and west rim. They divide
+        # nothing, but they are drawn, so they come down with the pen they were built for.
+        north[0] = self.blocked_north[0] & (regions[0] == pen)
+        west[:, 0] = self.blocked_west[:, 0] & (regions[:, 0] == pen)
+        return north, west
+
+    def raze(self, x: float, y: float) -> int:
+        """Take down the pen around `(x, y)`, as `pen_wire` finds it; return how many edges opened."""
+        wire = self.pen_wire(x, y)
+        if wire is None:
+            return 0
+        north, west = wire
+        self.blocked_north &= ~north
+        self.blocked_west &= ~west
+        self.revision += 1
+        return int(north.sum() + west.sum())
+
     def clear(self) -> None:
         """Take every fence down. The counterpart to `enclose`, so a player can undo an isolation
         they no longer want — and what #33's standing policies will hold open or closed."""

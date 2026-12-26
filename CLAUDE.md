@@ -1573,6 +1573,21 @@ by" hunger and no animal stands still merely because the drive that won has no m
   isolation rather than a round-up, and it is why *did I fence enough of them, with enough food and
   water?* is the player's question to get wrong.
 
+  **A fence can be taken down, for a price** (#376, the owner's request). The player names a point,
+  and the point names a **pen**: a sealed region (#169) other than the world's largest, which is the
+  open land and is refused. No fence is remembered as an object, so saves are unchanged. Three rules:
+
+  - **The wire comes down only where the pen meets the largest region beside it**: the land around
+    it, or the pen it was built inside. Every other region keeps its whole perimeter, so taking down
+    one of two pens that share a side never opens the other.
+  - **No wire is left dividing nothing.** Each removal joins exactly two regions, which is why the
+    player does not drag a box over the wire to remove: a gap isolates nobody, and the rest of the
+    wire would still stop bodies.
+  - **It costs half of building, per world unit of wire that stands.** Never free, or a player could
+    pen, release and pen again as a gate. A placeholder, like every other price (§5).
+
+  A split that has landed stays: taking the fence down puts two species back together, not one.
+
   **MAJOR** under §2.8: it moves what animals do.
 - **Emergent speciation.** Genetic distance accumulates between isolated populations; past a
   threshold they can no longer interbreed and are tracked as a new species the player names (the
@@ -2232,8 +2247,11 @@ built in #306. It lives in `clients/web`:
   every drawn frame measured 49 ms at 100,000 animals. Split, the blend is 1.1 ms. The matching
   still costs 49 ms once per tick at that size, and decoding the frame 20 ms.
 - **A fence asks before it builds.** Dragging prices it (`POST /quote`), releasing shows the price
-  and a confirm, and only then is it requested. It cannot be taken down, so the release that
+  and a confirm, and only then is it requested. It costs again to take down, so the release that
   commits it in the viewer is one step too few for a game.
+- **Taking one down is a click inside the pen** (#376), which works the same by touch. The quote
+  carries the wire that would open (`Quote.wire`), and the map cases that wire in white while the
+  player decides, so the pen they chose is the pen they see. The viewer has no removal.
 - **A cull is asked for on its species' row** (#28), since it thins a species rather than a place.
   A count, capped at what the guard allows, is priced as it is typed and committed only by a
   confirm, as a fence is. Breeding hunters (#164) is the button beside it, with the same form.
@@ -2318,7 +2336,7 @@ a layer came from the carrion field.
 
 **An intervention is dragged, and the client only ever *requests* it** (#27). A fence is a
 right-drag; the box is drawn while the button is held, because a fence is priced by its perimeter
-and cannot be taken back once built. What the release does is `interventions.request(...)` and
+and costs again to take down (#376). What the release does is `interventions.request(...)` and
 nothing else — the client never touches a column, so a drag and a standing policy that fires during
 an absence travel the identical path (§2.7). The refusal comes back through the status line like
 every other outcome, which is why a box thinner than a cell reads as a message rather than as
